@@ -1,6 +1,7 @@
 // Varredor próprio (G5, G11, G12 e o tipo global `Express.*` da G6), sobre a AST do compilador
 // do TypeScript: comentário não conta, e as várias formas de escrever o mesmo acesso contam.
-// Lê só api/src e web/src. Uso direto: node scripts/gates/varredor.mjs (imprime JSON).
+// Lê api/src e web/src; para G8 lê também o resto de web/ (configs como vite.config.ts), menos
+// node_modules/ e dist/. Uso direto: node scripts/gates/varredor.mjs (imprime JSON).
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,6 +12,20 @@ const PASTAS = ['api/src', 'web/src']
 // Exceções que definem as próprias regras.
 const CONFIG = ['api/src/config/', 'web/src/config/']
 const PRISMA_UNICO = 'api/src/repositories/prisma.ts'
+
+// Arquivos de web/ fora de web/src (só G8 vale neles), sem node_modules/ e dist/ do topo.
+const PACOTE_SO_G8 = 'web'
+const FORA_DO_PACOTE = new Set(['node_modules', 'dist', 'src'])
+function listarRestoDoPacote(root, pasta) {
+  const saida = []
+  for (const item of fs.readdirSync(path.join(root, pasta), { withFileTypes: true })) {
+    if (FORA_DO_PACOTE.has(item.name)) continue
+    const rel = `${pasta}/${item.name}`
+    if (item.isDirectory()) saida.push(...listarArquivos(root, [rel]))
+    else if (EXTENSOES.has(path.extname(item.name))) saida.push(rel)
+  }
+  return saida.sort()
+}
 
 export function listarArquivos(root, pastas = PASTAS) {
   const saida = []
@@ -81,16 +96,18 @@ function especificador(n) {
   return undefined
 }
 
-export function varrerArquivo(arquivo, codigo) {
+export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
   const achados = []
   const sf = ts.createSourceFile(arquivo, codigo, ts.ScriptTarget.Latest, true, scriptKind(arquivo))
   const linha = (n) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1
-  const achar = (regra, n, detalhe) => achados.push({ regra, arquivo, linha: linha(n), detalhe })
+  const achar = (regra, n, detalhe) => {
+    if (!soG8 || regra === 'G8') achados.push({ regra, arquivo, linha: linha(n), detalhe })
+  }
 
   const naConfig = CONFIG.some((c) => arquivo.startsWith(c))
   const naApi = arquivo.startsWith('api/src/')
   const emServicos = arquivo.startsWith('api/src/services/')
-  const emWeb = arquivo.startsWith('web/src/')
+  const emWeb = arquivo.startsWith('web/')
 
   // --- apelidos: nomes que valem `process`, `import.meta` ou `PrismaClient` neste arquivo ---
   const procs = new Set(['process'])
@@ -276,7 +293,7 @@ export function varrerArquivo(arquivo, codigo) {
     }
 
     // G8 (reforço do dependency-cruiser, vale mesmo quando o import não resolve):
-    // qualquer especificador relativo em web/src que aponte para dentro de api/.
+    // qualquer especificador relativo em web/ (src e configs) que aponte para dentro de api/.
     if (emWeb) {
       const spec = especificador(n)
       if (spec && spec.startsWith('.')) {
@@ -310,6 +327,9 @@ export function varrer(root) {
   const achados = []
   for (const arquivo of listarArquivos(root)) {
     achados.push(...varrerArquivo(arquivo, fs.readFileSync(path.join(root, arquivo), 'utf8')))
+  }
+  for (const arquivo of listarRestoDoPacote(root, PACOTE_SO_G8)) {
+    achados.push(...varrerArquivo(arquivo, fs.readFileSync(path.join(root, arquivo), 'utf8'), { soG8: true }))
   }
   return achados
 }

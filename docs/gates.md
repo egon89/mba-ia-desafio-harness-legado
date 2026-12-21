@@ -29,13 +29,24 @@ ferramenta quebrada nunca conta como "passou".
 | G4 | `api/src/http/` importando `@prisma/client` ou `api/src/repositories/` | dependency-cruiser (`.dependency-cruiser.cjs`) | `from` de cada violação; o nome da regra começa pelo ID |
 | G5 | `process.env` fora de `api/src/config/`; `import.meta.env` fora de `web/src/config/` | varredor próprio na AST do TypeScript (`scripts/gates/varredor.mjs`) | Arquivo do nó que acessa `env` |
 | G6 | `api/src/services/` importando `express`, `multer` (e os tipos deles: `@types/express`, `express-serve-static-core`) ou `api/src/http/`, inclusive só tipo | dependency-cruiser com `tsPreCompilationDeps: true` + varredor (tipo global `Express.Multer.File` sem import, `import('express')` como tipo) | `from` da violação / arquivo do nó |
-| G7 | `openai` (ou `openai/...`) importado fora de `api/src/integrations/` | dependency-cruiser | `from` da violação |
-| G8 | `web/` importando arquivo de `api/`, inclusive só tipo | dependency-cruiser + varredor (todo import relativo de `web/src` que aponta para `api/`, mesmo sem resolver) | `from` da violação / arquivo do nó |
+| G7 | `openai` (ou `openai/...`) importado fora de `api/src/integrations/`, em qualquer lugar de `api/` (`src`, `prisma`, `test`, configs) e de `web/` | dependency-cruiser | `from` da violação |
+| G8 | Qualquer arquivo de `web/` (`src` e configs como `vite.config.ts`) importando arquivo de `api/`, inclusive só tipo | dependency-cruiser + varredor (todo import relativo de `web/` que aponta para `api/`, mesmo sem resolver) | `from` da violação / arquivo do nó |
 | G9 | Import circular em `api/src/` ou `web/src/` (ciclos só de tipo contam) | dependency-cruiser `circular: true` | Uma linha para cada arquivo do ciclo |
 | G10 | Arquivo sem uso, export sem uso (inclusive tipo), dependência declarada sem uso em `api/` e `web/` | knip (`knip.json`, workspaces `api` e `web`, `--no-gitignore`) | `files` → arquivo; `exports/types` → arquivo; `dependencies/devDependencies` → `package.json` + nome |
 | G11 | Endereço fixo fora de `api/src/config/` e `web/src/config/` | varredor próprio (AST) | Arquivo do literal |
 | G12 | `new PrismaClient` fora de `api/src/repositories/prisma.ts` | varredor próprio (AST) | Arquivo do `new` |
 | G13 | `AGENTS.md`/`CLAUDE.md` (raiz, `api/**`, `web/**`) citando caminho ou comando inexistente | `scripts/gates/agents-md.mjs` | Doc + trecho citado |
+
+### Abrangência de G7 e G8
+
+O enunciado diz "o pacote `openai` só é importado em `api/src/integrations/`" e "nada em `web/`
+importa arquivos de `api/`": as duas regras valem para a pasta inteira, não só para `src/`. Por isso o
+dependency-cruiser recebe cada item do topo de `api/` e de `web/` (`src/`, `prisma/`, `test/`,
+`vitest.config.mts`, `vite.config.ts`...) menos `node_modules/` e `dist/`, e o varredor confere G8 também
+nos arquivos de `web/` fora de `src/` (nesses arquivos só G8 vale: G5, G11 e G12 continuam só em
+`api/src` e `web/src`, e a `port: 5173` do `vite.config.ts` não é G11). Nada em `kit-gates/`, `harness/`,
+`blackbox/` ou `scripts/` é lido. As demais regras do dependency-cruiser filtram o `from` por
+`^api/src/` (G4, G6) ou `^(api|web)/src/` (G9), então o escopo maior não muda o que elas acusam.
 
 ### O que nenhuma configuração pode fazer
 

@@ -139,17 +139,29 @@ async function g3() {
 }
 
 // ---------- G4, G6, G7, G8, G9: dependency-cruiser ----------
+// Analisa a pasta inteira (src, prisma, test, configs como vite.config.ts), menos `node_modules/` e
+// `dist/` no topo: G7 vale para todo api/ e G8 para todo web/. As outras regras filtram por
+// `^api/src/` / `^(api|web)/src/` no `from`. Os alvos são passados um a um em vez de `exclude`,
+// que descartaria as arestas para os pacotes (ver .dependency-cruiser.cjs).
 const REGRAS_DEPCRUISE = ['G4', 'G6', 'G7', 'G8', 'G9']
+const FORA_DO_PACOTE = new Set(['node_modules', 'dist'])
+const EXT_CODIGO = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/
+function alvosDoPacote(pasta) {
+  return fs.readdirSync(path.join(root, pasta), { withFileTypes: true })
+    .filter((i) => !FORA_DO_PACOTE.has(i.name) && (i.isDirectory() || (i.isFile() && EXT_CODIGO.test(i.name) && !i.name.endsWith('.d.ts'))))
+    .map((i) => `${pasta}/${i.name}`)
+    .sort()
+}
 async function depcruise(pasta) {
   exigir(bin.depcruise, DICA_RAIZ)
   const r = await executar(process.execPath, [
-    bin.depcruise, `${pasta}/src`, '--config', '.dependency-cruiser.cjs', '--ts-config', `${pasta}/tsconfig.json`, '--output-type', 'json',
+    bin.depcruise, ...alvosDoPacote(pasta), '--config', '.dependency-cruiser.cjs', '--ts-config', `${pasta}/tsconfig.json`, '--output-type', 'json',
   ])
   let res
   try {
     res = JSON.parse(r.stdout)
   } catch {
-    return { violacoes: [], falhas: REGRAS_DEPCRUISE.map((regra) => ({ regra, alvo: `${pasta}/src`, motivo: `dependency-cruiser não rodou (código ${r.code}): ${resumo(r.stderr || r.stdout)}` })) }
+    return { violacoes: [], falhas: REGRAS_DEPCRUISE.map((regra) => ({ regra, alvo: `${pasta}/`, motivo: `dependency-cruiser não rodou (código ${r.code}): ${resumo(r.stderr || r.stdout)}` })) }
   }
   const violacoes = []
   const falhas = []
@@ -170,7 +182,7 @@ async function depcruise(pasta) {
     }
   }
   const modulos = res.summary?.totalCruised ?? res.modules?.length ?? 0
-  if (modulos === 0) falhas.push({ regra: 'G9', alvo: `${pasta}/src`, motivo: 'dependency-cruiser não analisou nenhum módulo' })
+  if (modulos === 0) falhas.push({ regra: 'G9', alvo: `${pasta}/`, motivo: 'dependency-cruiser não analisou nenhum módulo' })
   return { violacoes, falhas }
 }
 
@@ -219,10 +231,10 @@ const VERIFICACOES = [
   { nome: 'tsc web/', regras: ['G1'], rodar: () => g1('web') },
   { nome: 'eslint api/ web/', regras: ['G2'], rodar: g2 },
   { nome: 'vitest api/src/**/*.test.ts', regras: ['G3'], rodar: g3 },
-  { nome: 'dependency-cruiser api/src', regras: REGRAS_DEPCRUISE, rodar: () => depcruise('api') },
-  { nome: 'dependency-cruiser web/src', regras: REGRAS_DEPCRUISE, rodar: () => depcruise('web') },
+  { nome: 'dependency-cruiser api/ (menos node_modules, dist)', regras: REGRAS_DEPCRUISE, rodar: () => depcruise('api') },
+  { nome: 'dependency-cruiser web/ (menos node_modules, dist)', regras: REGRAS_DEPCRUISE, rodar: () => depcruise('web') },
   { nome: 'knip api/ web/', regras: ['G10'], rodar: g10 },
-  { nome: 'varredor (AST) api/src web/src', regras: ['G5', 'G6', 'G11', 'G12'], rodar: varredor },
+  { nome: 'varredor (AST) api/src web/src (G8: web/ inteiro)', regras: ['G5', 'G6', 'G8', 'G11', 'G12'], rodar: varredor },
   { nome: 'AGENTS.md e CLAUDE.md', regras: ['G13'], rodar: g13 },
 ]
 
