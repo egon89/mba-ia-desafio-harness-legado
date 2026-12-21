@@ -87,6 +87,24 @@ padrão o knip supõe que tudo que uma entrada exporta é usado por alguém de f
 seguido de `.env`, `require('process').env`, `globalThis.process.env` (e `global`/`window`/`self`),
 `import.meta.env`, `import.meta['env']`, `const { env } = import.meta`. Comentários não contam.
 
+**Formas indiretas.** Fora de `api/src/config/`, `process` (ou um apelido dele, `globalThis.process`,
+`require('process')`) só pode ser usado para ler um membro da lista segura: `exit`, `exitCode`, `on`,
+`once`, `off`, `addListener`, `removeListener`, `emitWarning`, `argv`, `execArgv`, `execPath`, `cwd`,
+`platform`, `arch`, `version`, `versions`, `pid`, `ppid`, `title`, `stdin`, `stdout`, `stderr`,
+`nextTick`, `hrtime`, `memoryUsage`, `uptime`, `kill` (também desestruturados:
+`const { exit } = process`), ou em `typeof process`. Todo o resto é G5:
+
+- `process` como valor: `Reflect.get(process, 'env')`, `Object.entries(process)`, `{ ...process }`,
+  `{ process }`, `f(process)`, `return process`, `export default process`;
+- acesso dinâmico (`process[nome]`) ou membro fora da lista (`process.report`, que inclui o ambiente);
+- resto ou chave dinâmica na desestruturação (`const { ...r } = process`);
+- apelido exportado (`export const p = process`). Apelido local (`const p = process`) é permitido,
+  porque os usos de `p` no arquivo são conferidos como os de `process`.
+
+Limites conhecidos: a conferência é pelo nome, então um parâmetro chamado `process` usado como valor
+também conta (renomeie); `Reflect.get(globalThis, 'process')` com o nome montado em tempo de execução
+não é visto. No código legado só há `process.env` direto, então a regra nova não mudou nenhuma linha.
+
 ## Regras próprias (o que descobrimos no Balcão)
 
 ### G11: nenhum endereço fixo fora de `config/`

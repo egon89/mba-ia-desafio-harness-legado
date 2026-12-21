@@ -52,6 +52,10 @@ function scriptKind(arquivo) {
   return ts.ScriptKind.TS
 }
 
+const ehEmbrulho = (n) =>
+  ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) ||
+  ts.isSatisfiesExpression?.(n) || ts.isTypeAssertionExpression(n)
+
 const desembrulhar = (n) => {
   while (
     n &&
@@ -74,6 +78,14 @@ function nomeDoMembro(n) {
 }
 
 const MODULOS_PROCESS = new Set(['process', 'node:process'])
+// Membros de `process` que podem ser lidos fora de config/ (nenhum deles dá acesso ao ambiente).
+// Qualquer outro membro (`process.report`, `process.binding`, `process[nome]`...) e qualquer uso de
+// `process` como valor (argumento, spread, propriedade de objeto, retorno) é G5.
+const MEMBROS_SEGUROS = new Set([
+  'exit', 'exitCode', 'on', 'once', 'off', 'addListener', 'removeListener', 'emitWarning',
+  'argv', 'execArgv', 'execPath', 'cwd', 'platform', 'arch', 'version', 'versions', 'pid', 'ppid', 'title',
+  'stdin', 'stdout', 'stderr', 'nextTick', 'hrtime', 'memoryUsage', 'uptime', 'kill',
+])
 const GLOBAIS = new Set(['globalThis', 'global', 'window', 'self'])
 
 function ehRequireDe(n, modulos) {
@@ -131,6 +143,26 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
     if (!n) return false
     if (ts.isMetaProperty(n)) return n.keywordToken === ts.SyntaxKind.ImportKeyword && n.name.text === 'meta'
     return ts.isIdentifier(n) && metas.has(n.text)
+  }
+
+  // Nó que vale o objeto `process` em uso de valor: identificador `process` (ou apelido) que não é
+  // nome de declaração, de membro ou de tipo; `globalThis.process`; `require('process')`.
+  const ehReferenciaAProcess = (n) => {
+    if (ts.isIdentifier(n)) {
+      if (!procs.has(n.text)) return false
+      const p = n.parent
+      if (!p || ts.isQualifiedName(p) || ts.isTypeQueryNode(p) || ts.isTypeReferenceNode(p)) return false
+      if (ts.isShorthandPropertyAssignment(p)) return true
+      if (ts.isExportSpecifier(p)) return !p.parent?.parent?.moduleSpecifier
+      if (ts.isPropertyAccessExpression(p)) return p.expression === n
+      if (p.name === n || p.propertyName === n) return false
+      return true
+    }
+    if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
+      const alvo = desembrulhar(n.expression)
+      return nomeDoMembro(n) === 'process' && ts.isIdentifier(alvo) && GLOBAIS.has(alvo.text)
+    }
+    return ts.isCallExpression(n) && ehRequireDe(n, MODULOS_PROCESS)
   }
 
   const coletar = (n) => {
@@ -250,6 +282,37 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
         }
       }
       if (ts.isExportDeclaration(n) && !n.exportClause) achar('G5', n, 'export * de process')
+    }
+
+    // G5: formas indiretas. `process` (ou apelido) usado como valor: `Reflect.get(process, 'env')`,
+    // `Object.entries(process)`, `{ ...process }`, `f(process)`, `process[nome]`, membro fora da lista.
+    if (!naConfig && ehReferenciaAProcess(n)) {
+      let t = n
+      while (t.parent && ehEmbrulho(t.parent) && t.parent.expression === t) t = t.parent
+      const p = t.parent
+      if ((ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === t) {
+        const membro = nomeDoMembro(p)
+        if (membro === undefined) achar('G5', p, `acesso dinâmico a process (${textoDoNo(p)})`)
+        else if (membro !== 'env' && !MEMBROS_SEGUROS.has(membro)) achar('G5', p, `process.${membro} não está na lista de membros permitidos`)
+      } else if (ts.isTypeOfExpression(p)) {
+        // typeof process === 'undefined'
+      } else if (ts.isVariableDeclaration(p) && p.initializer === t && ts.isIdentifier(p.name)) {
+        // apelido (const p = process): os usos de `p` neste arquivo são conferidos como os de
+        // `process`; exportado, o apelido escaparia da conferência.
+        const declaracao = p.parent?.parent
+        if (declaracao && ts.isVariableStatement(declaracao) && declaracao.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) {
+          achar('G5', p, `apelido de process exportado (${textoDoNo(p)})`)
+        }
+      } else if (ts.isVariableDeclaration(p) && p.initializer === t && ts.isObjectBindingPattern(p.name)) {
+        for (const e of p.name.elements) {
+          const chave = e.propertyName ? (ts.isIdentifier(e.propertyName) ? e.propertyName.text : textoLiteral(e.propertyName)) : ts.isIdentifier(e.name) ? e.name.text : undefined
+          if (e.dotDotDotToken) achar('G5', e, `resto de process desestruturado (${textoDoNo(e)})`)
+          else if (chave === undefined) achar('G5', e, `chave dinâmica desestruturada de process (${textoDoNo(e)})`)
+          else if (chave !== 'env' && !MEMBROS_SEGUROS.has(chave)) achar('G5', e, `process.${chave} não está na lista de membros permitidos`)
+        }
+      } else {
+        achar('G5', t, `process usado como valor (${textoDoNo(p).replace(/\s+/g, ' ').slice(0, 60)})`)
+      }
     }
 
     // G11: endereço fixo em texto (string, template, JSX)
