@@ -7,11 +7,12 @@ foi conferido e vale.
 
 ## Estrutura real
 
-- `api/src/`: `main.ts`, `config/`, `domain/`, `http/` (app, rotas, middlewares, erros),
-  `services/`, `repositories/`, `integrations/` (IA real e fake), `jobs/`, `utils/`.
+- `api/src/`: `main.ts`, `composition.ts` (monta os serviços), `config/`, `domain/` (erros de
+  negócio em `domain/errors.ts`), `http/` (app, rotas, middlewares, `http/errors.ts` traduz para
+  HTTP), `services/`, `repositories/`, `integrations/` (IA real e fake), `jobs/`.
 - Testes unitários ao lado do código: `api/src/**/*.test.ts` (sem banco, `cd api && npm test`).
 - `api/test/integration/`: testes que exigem banco (fora de qualquer critério).
-- `web/src/`: `main.tsx`, `api/`, `pages/`, `components/`, `utils/`.
+- `web/src/`: `main.tsx`, `config/`, `domain/`, `api/`, `pages/`, `components/`, `utils/`.
 
 ## Subir e derrubar (cada clone ou worktree é uma cópia isolada)
 
