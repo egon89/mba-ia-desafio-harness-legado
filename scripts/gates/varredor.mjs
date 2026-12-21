@@ -78,6 +78,26 @@ function nomeDoMembro(n) {
 }
 
 const MODULOS_PROCESS = new Set(['process', 'node:process'])
+const MODULOS_OS = new Set(['os', 'node:os'])
+const MODULOS_PRISMA = /^@prisma\/client(\/|$)|^\.prisma\/client/
+
+// O identificador está em posição de tipo (anotação, `typeof X` de tipo, `implements X`, `interface ... extends X`,
+// `import type`/`export type`)? Lá ele não cria nada em tempo de execução.
+function emPosicaoDeTipo(n) {
+  for (let p = n.parent, filho = n; p; filho = p, p = p.parent) {
+    if (p.kind >= ts.SyntaxKind.FirstTypeNode && p.kind <= ts.SyntaxKind.LastTypeNode) return true
+    if (ts.isExpressionWithTypeArguments(p)) {
+      const h = p.parent
+      if (h && ts.isHeritageClause(h)) return h.token === ts.SyntaxKind.ImplementsKeyword || ts.isInterfaceDeclaration(h.parent)
+      return false
+    }
+    if (ts.isExportSpecifier(p)) return p.isTypeOnly || p.parent.parent.isTypeOnly
+    if (ts.isImportSpecifier(p) || ts.isImportClause(p)) return true
+    if (ts.isTypeAliasDeclaration(p) || ts.isInterfaceDeclaration(p)) return true
+    if (ts.isExpression(p) && !ts.isExpressionWithTypeArguments(filho) || ts.isStatement(p)) return false
+  }
+  return false
+}
 // Membros de `process` que podem ser lidos fora de config/ (nenhum deles dá acesso ao ambiente).
 // Qualquer outro membro (`process.report`, `process.binding`, `process[nome]`...) e qualquer uso de
 // `process` como valor (argumento, spread, propriedade de objeto, retorno) é G5.
@@ -153,6 +173,8 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
   const procs = new Set(['process'])
   const metas = new Set()
   const prismas = new Set(['PrismaClient'])
+  const prismaNs = new Set() // import * as P / import P from '@prisma/client', const P = require(...)
+  const modulosOs = new Set() // import os from 'node:os', import * as os, const os = require('os')
   let importaExpress = false
 
   const ehProcess = (n) => {
@@ -236,6 +258,13 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
     return destino === REPOSITORIOS || destino.startsWith(`${REPOSITORIOS}/`)
   }
 
+  const constantes = new Map()
+  const ehRequirePrisma = (n) => {
+    n = desembrulhar(n)
+    return n && ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'require' &&
+      MODULOS_PRISMA.test(textoLiteral(n.arguments[0]) ?? '')
+  }
+
   const coletar = (n) => {
     if (ts.isImportDeclaration(n) && n.importClause) {
       const modulo = textoLiteral(n.moduleSpecifier)
@@ -254,7 +283,13 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
           }
         }
       }
+      if (MODULOS_OS.has(modulo) && !c.isTypeOnly) {
+        if (c.name) modulosOs.add(c.name.text)
+        if (c.namedBindings && ts.isNamespaceImport(c.namedBindings)) modulosOs.add(c.namedBindings.name.text)
+      }
       if (/^@prisma\/client(\/|$)|^\.prisma\/client/.test(modulo ?? '')) {
+        if (c.name) prismaNs.add(c.name.text)
+        if (c.namedBindings && ts.isNamespaceImport(c.namedBindings)) prismaNs.add(c.namedBindings.name.text)
         if (c.namedBindings && ts.isNamedImports(c.namedBindings)) {
           for (const e of c.namedBindings.elements) {
             if ((e.propertyName ?? e.name).text === 'PrismaClient') prismas.add(e.name.text)
@@ -270,7 +305,17 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
       if (nomes.includes('Express')) importaExpress = true
     }
     if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference)) {
-      if (MODULOS_PROCESS.has(textoLiteral(n.moduleReference.expression))) procs.add(n.name.text)
+      const modulo = textoLiteral(n.moduleReference.expression)
+      if (MODULOS_PROCESS.has(modulo)) procs.add(n.name.text)
+      if (MODULOS_OS.has(modulo)) modulosOs.add(n.name.text)
+      if (MODULOS_PRISMA.test(modulo ?? '')) prismaNs.add(n.name.text)
+    }
+    if (ts.isVariableDeclaration(n) && n.initializer && ts.isIdentifier(n.name)) {
+      if (ehRequireDe(n.initializer, MODULOS_OS)) modulosOs.add(n.name.text)
+      if (ehRequirePrisma(n.initializer)) prismaNs.add(n.name.text)
+      const ini = desembrulhar(n.initializer)
+      // const PADRAO = 4001 / '4001' / Number('4001'): o valor é seguido em .listen(PADRAO) e PORT || PADRAO
+      if (n.parent && ts.isVariableDeclarationList(n.parent) && (n.parent.flags & ts.NodeFlags.Const)) constantes.set(n.name.text, ini)
     }
     if (ts.isVariableDeclaration(n) && n.initializer && ts.isIdentifier(n.name)) {
       if (ehProcess(n.initializer)) procs.add(n.name.text)
@@ -319,7 +364,49 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
   ]
   // Nome de porta: `port`/`PORT`, ou terminado em `Port`/`_PORT`/`_port` (`apiPort`, `DB_PORT`).
   // Não casa `maxReportRows`, `tempoPorTicket`, `suporte`, `transporte`, `exportar`...
-  const ehNomeDePorta = (t) => /^(port|PORT)$|[a-z0-9]Port$|_(PORT|port)$/.test(t ?? '')
+  // Nome de porta: alguma PALAVRA do nome (camelCase ou _) é port/ports/porta/portas: `port`, `PORT`,
+  // `apiPort`, `DB_PORT`, `PORT_DEFAULT`, `porta`, `PORTA_API`, `API_PORTA`, `segundaPorta`.
+  // Não casa `maxReportRows`, `tempoPorTicket`, `suporte`, `transporte`, `oportunidade`, `exportLimit`.
+  const ehNomeDePorta = (t) => {
+    if (!t || /^\d/.test(t)) return false
+    const palavras = t.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z])([A-Z][a-z])/g, '$1_$2').split(/[^A-Za-z0-9]+/)
+    return palavras.some((w) => /^(ports?|portas?)$/i.test(w))
+  }
+  const ehPorta = (v) => Number.isInteger(v) && v >= 1024 && v <= 65535
+  // Valor de porta de uma expressão quando ele vem de forma indireta: string numérica ('4001'),
+  // Number('4001') / parseInt('4001') / +'4001', ou um identificador declarado `const X = <isso ou número>`
+  // neste arquivo. Segue `||`/`??` (lado direito) e `?:`. O número escrito direto é tratado abaixo.
+  const portaIndireta = (e, profundidade = 0) => {
+    e = desembrulhar(e)
+    if (!e || profundidade > 5) return undefined
+    const num = (x, ind) => {
+      x = desembrulhar(x)
+      if (x && ts.isNumericLiteral(x)) return { v: Number(x.text), ind }
+      if (x && (ts.isStringLiteral(x) || ts.isNoSubstitutionTemplateLiteral(x)) && /^\s*\d+\s*$/.test(x.text)) return { v: Number(x.text), ind: true }
+      return undefined
+    }
+    const direto = num(e, false)
+    if (direto) return direto.ind && ehPorta(direto.v) ? direto.v : undefined
+    if (ts.isCallExpression(e) && ts.isIdentifier(e.expression) && /^(Number|parseInt|parseFloat)$/.test(e.expression.text) && e.arguments.length >= 1) {
+      const a = num(e.arguments[0], true) ?? { v: portaIndireta(e.arguments[0], profundidade + 1) }
+      return ehPorta(a.v) ? a.v : undefined
+    }
+    if (ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.PlusToken) {
+      const a = num(e.operand, true)
+      return a && ehPorta(a.v) ? a.v : undefined
+    }
+    if (ts.isIdentifier(e) && constantes.has(e.text)) {
+      const ini = desembrulhar(constantes.get(e.text))
+      const a = num(ini, true)
+      if (a) return ehPorta(a.v) ? a.v : undefined
+      return portaIndireta(ini, profundidade + 1)
+    }
+    if (ts.isBinaryExpression(e) && [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(e.operatorToken.kind)) {
+      return portaIndireta(e.right, profundidade + 1)
+    }
+    if (ts.isConditionalExpression(e)) return portaIndireta(e.whenTrue, profundidade + 1) ?? portaIndireta(e.whenFalse, profundidade + 1)
+    return undefined
+  }
   // Último nome de uma expressão: `PORT` → 'PORT'; `process.env.API_PORT` → 'API_PORT'; `cfg['port']` → 'port'.
   const ultimoNome = (n) => {
     n = desembrulhar(n)
@@ -443,6 +530,75 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
           if (ehNomeDePorta(ultimoNome(pai.left))) suspeito = true
         }
         if (suspeito) achar('G11', n, `porta fixa ${n.text}`)
+      }
+    }
+
+    // G11: porta fixa indireta (string, Number('n'), constante do arquivo): `.listen(segunda)` com
+    // `const segunda = 4001`, `.listen('4001')`, `PORT || PADRAO`, `const porta = '4000'`.
+    if (!naConfig) {
+      let expr
+      if (ts.isCallExpression(n) && n.arguments.length >= 1) {
+        const f = desembrulhar(n.expression)
+        if (ts.isPropertyAccessExpression(f) && f.name.text === 'listen') expr = n.arguments[0]
+      } else if ((ts.isPropertyAssignment(n) || ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n) ||
+        ts.isPropertyDeclaration(n)) && n.initializer && ehNomeDePorta(ultimoNome(n.name))) {
+        expr = n.initializer
+      } else if (ts.isBinaryExpression(n) && ehNomeDePorta(ultimoNome(n.left)) &&
+        [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.EqualsToken].includes(n.operatorToken.kind)) {
+        expr = n.right
+      }
+      const v = expr && portaIndireta(expr)
+      if (v) achar('G11', expr, `porta fixa ${v} (${textoDoNo(expr).slice(0, 40)})`)
+    }
+    // G11: pasta temporária do sistema (`os.tmpdir()`, `import { tmpdir } from 'node:os'`): é a pasta
+    // compartilhada entre cópias, o bug dos anexos em /tmp/balcao/uploads.
+    if (!naConfig) {
+      if (ts.isImportDeclaration(n) && MODULOS_OS.has(textoLiteral(n.moduleSpecifier)) && n.importClause?.namedBindings &&
+        ts.isNamedImports(n.importClause.namedBindings)) {
+        for (const e of n.importClause.namedBindings.elements) {
+          if ((e.propertyName ?? e.name).text === 'tmpdir') achar('G11', e, `tmpdir importado de ${textoLiteral(n.moduleSpecifier)} (pasta compartilhada entre cópias)`)
+        }
+      }
+      if ((ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) && nomeDoMembro(n) === 'tmpdir') {
+        const alvo = desembrulhar(n.expression)
+        if ((ts.isIdentifier(alvo) && modulosOs.has(alvo.text)) || ehRequireDe(alvo, MODULOS_OS)) achar('G11', n, `${textoDoNo(n)} (pasta compartilhada entre cópias)`)
+      }
+      if (ts.isVariableDeclaration(n) && n.initializer && ts.isObjectBindingPattern(n.name)) {
+        const ini = desembrulhar(n.initializer)
+        if ((ts.isIdentifier(ini) && modulosOs.has(ini.text)) || ehRequireDe(ini, MODULOS_OS)) {
+          for (const e of n.name.elements) {
+            const chave = e.propertyName ? ultimoNome(e.propertyName) : ts.isIdentifier(e.name) ? e.name.text : undefined
+            if (chave === 'tmpdir' || e.dotDotDotToken || chave === undefined) achar('G11', e, `tmpdir desestruturado de os (pasta compartilhada entre cópias)`)
+          }
+        }
+      }
+    }
+
+    // G12: PrismaClient como VALOR fora de api/src/repositories/prisma.ts (extends, argumento,
+    // Reflect.construct, .prototype, array, atribuição, reexport). Em posição de tipo é permitido.
+    if (naApi && arquivo !== PRISMA_UNICO) {
+      if (ts.isIdentifier(n) && prismas.has(n.text) && ehUsoDoNome(n, prismas) && !emPosicaoDeTipo(n)) {
+        achar('G12', n, `${n.text} (PrismaClient) usado como valor: ${textoDoNo(n.parent).replace(/\s+/g, ' ').slice(0, 60)}`)
+      }
+      if ((ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) && nomeDoMembro(n) === 'PrismaClient') {
+        const alvo = desembrulhar(n.expression)
+        if ((ts.isIdentifier(alvo) && prismaNs.has(alvo.text)) || ehRequirePrisma(alvo)) achar('G12', n, `${textoDoNo(n)} usado como valor`)
+      }
+      if (ts.isExportDeclaration(n) && !n.isTypeOnly && MODULOS_PRISMA.test(textoLiteral(n.moduleSpecifier) ?? '')) {
+        if (!n.exportClause) achar('G12', n, 'export * de @prisma/client (reexporta PrismaClient)')
+        else if (ts.isNamespaceExport(n.exportClause)) achar('G12', n, 'export * as de @prisma/client (reexporta PrismaClient)')
+        else for (const e of n.exportClause.elements) {
+          if (!e.isTypeOnly && (e.propertyName ?? e.name).text === 'PrismaClient') achar('G12', e, `reexport de PrismaClient como valor (${textoDoNo(e)})`)
+        }
+      }
+      if (ts.isVariableDeclaration(n) && n.initializer && ts.isObjectBindingPattern(n.name)) {
+        const ini = desembrulhar(n.initializer)
+        if ((ts.isIdentifier(ini) && prismaNs.has(ini.text)) || ehRequirePrisma(ini)) {
+          for (const e of n.name.elements) {
+            const chave = e.propertyName ? ultimoNome(e.propertyName) : ts.isIdentifier(e.name) ? e.name.text : undefined
+            if (chave === 'PrismaClient' || e.dotDotDotToken) achar('G12', e, `PrismaClient desestruturado como valor (${textoDoNo(e)})`)
+          }
+        }
       }
     }
 
