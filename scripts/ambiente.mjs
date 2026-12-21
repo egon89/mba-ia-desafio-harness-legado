@@ -204,7 +204,7 @@ async function up() {
     async () => {
       // O Vite injeta as variáveis no módulo de config: o front desta cópia aponta para a API desta cópia.
       const res = await fetch(`${u.web}/src/config/env.ts`)
-      return res.ok && (await res.text()).includes(u.api)
+      return res.ok && (await res.text()).includes(`"VITE_API_URL": "${u.api}"`)
     },
     { proc: state.procs.web },
   )
