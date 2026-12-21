@@ -22,6 +22,15 @@ foi conferido e vale.
   (`npm run down -- --clean` apaga também o banco e `.run/`).
 - Nunca `npm install` (reescreve o `package-lock.json`). `api/.env` e `web/.env.local` são gerados.
 
+## Gates (rode antes de dizer que terminou)
+
+- `npm run gates`: roda G1 a G13 sem parar na primeira falha e termina com uma linha
+  `G<n> <arquivo>` por violação (código ≠ 0 se houver alguma). Só algumas regras:
+  `npm run gates -- --only G1,G2`. Regras, ferramentas e motivação: `docs/gates.md`.
+- Testar os próprios gates (exige `git status` limpo): `bash kit-gates/verificar.sh . "npm run gates"`
+  (G1 a G10) e `bash harness/verificar.sh . "npm run gates"` (regras próprias, `harness/violacoes/`).
+  Mexeu em `eslint.config.mjs`, `.dependency-cruiser.cjs`, `knip.json` ou `scripts/gates/`? Rode os dois.
+
 ## Contrato que não pode mudar
 
 - A API HTTP (rotas, corpos, status, códigos de erro). Prova: caixa-preta 51/51 com a API e o
@@ -38,8 +47,11 @@ foi conferido e vale.
 - Camadas-alvo: `http/` não importa `@prisma/client` nem `repositories/`; `services/` não importa
   `express`, `multer` nem `http/` (nem só tipo); `process.env` só em `api/src/config/`,
   `import.meta.env` só em `web/src/config/`; `openai` só em `api/src/integrations/`;
-  `web/` não importa nada de `api/`.
+  `web/` não importa nada de `api/`; sem import circular; sem arquivo, export ou dependência sem uso.
+- Regras próprias: endereço fixo (`localhost`, porta, pasta sob /tmp) só em `api/src/config/` e
+  `web/src/config/` (G11); `new PrismaClient` só em `api/src/repositories/prisma.ts` (G12);
+  doc de agente só cita caminho e comando que existem (G13).
 
 ## Onde está o detalhe
 
-`README.md` (humanos) e `ENUNCIADO.md` (o desafio e as invariantes G1 a G10).
+`README.md` (humanos), `ENUNCIADO.md` (o desafio e as invariantes G1 a G10) e `docs/gates.md`.
