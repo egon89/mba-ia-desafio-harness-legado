@@ -52,7 +52,7 @@ Responda em português. Arquivo em reconstrução junto com o harness; o que est
   só em `api/src/config/`, `import.meta.env` só em `web/src/config/`; `openai` só em `api/src/integrations/`;
   `web/` não importa nada de `api/`; sem import circular; sem arquivo, export ou dependência sem uso.
 - Regras próprias: endereço fixo (`localhost`, porta, pasta sob /tmp) só em `api/src/config/` e
-  `web/src/config/` (G11); `new PrismaClient` só em `api/src/repositories/prisma.ts` (G12);
+  `web/src/config/` (G11); `PrismaClient` como valor só em `api/src/repositories/prisma.ts` (G12);
   doc de agente só cita caminho e comando que existem (G13).
 
 ## Onde está o detalhe

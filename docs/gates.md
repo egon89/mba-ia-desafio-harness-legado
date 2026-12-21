@@ -45,19 +45,19 @@ podem ficar fora do commit.
 
 | Regra | O que barra | Ferramenta (configuração) | Como a linha `G<n> <arquivo>` é gerada |
 |---|---|---|---|
-| G1 | Erro de tipo em `api/` e `web/` | `tsc --noEmit -p <raiz>/api/tsconfig.json` e `-p <raiz>/web/tsconfig.json` (caminho absoluto, para cada um usar os próprios `types`, como `vite/client`) | Linhas `arquivo(l,c): error TSxxxx` da saída do `tsc` |
-| G2 | Lint com erro **ou aviso** em `api/` e `web/`: variável/import sem uso, `any` explícito, `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck`, comentário `eslint-disable` | ESLint flat + typescript-eslint (`eslint.config.mjs`), `--max-warnings=0`, `noInlineConfig` | `filePath` de cada mensagem do `--format json` |
-| G3 | Teste unitário falhando (ou que não compila) em `api/src/**/*.test.ts` | vitest de `api/` (`api/vitest.config.mts`) | Arquivos com `status != passed` no `--reporter=json` |
-| G4 | `api/src/http/` importando `@prisma/client` ou `api/src/repositories/` | dependency-cruiser (`.dependency-cruiser.cjs`) | `from` de cada violação; o nome da regra começa pelo ID |
-| G5 | `process.env` fora de `api/src/config/`; `import.meta.env` fora de `web/src/config/` | varredor próprio na AST do TypeScript (`scripts/gates/varredor.mjs`) | Arquivo do nó que acessa `env` |
+| G1 | Erro de tipo em `api/` e `web/`, inclusive nos nossos `.d.ts` e nos configs de ferramenta; arquivo de `src/` fora da compilação; tsconfig sem `strict` | `tsc --noEmit -p <raiz>/api/tsconfig.json` e `-p <raiz>/web/tsconfig.json` (caminho absoluto, para cada um usar os próprios `types`, como `vite/client`) + `scripts/gates/programa-ts.mjs` | Linhas `arquivo(l,c): error TSxxxx` do `tsc`; arquivo do diagnóstico ou fora da compilação |
+| G2 | Lint com erro **ou aviso** em `api/` e `web/`: variável/import sem uso, `any` explícito, `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck`, comentário `eslint-disable`; arquivo de `src/` fora do lint | ESLint flat + typescript-eslint (`--config eslint.config.mjs` explícito), `--max-warnings=0`, `noInlineConfig` | `filePath` de cada mensagem do `--format json`; arquivo não analisado |
+| G3 | Teste unitário falhando, que não compila, pulado/`todo`, com erro não capturado, ou fora da execução em `api/src/**/*.test.ts`; `.only`/`.skip`/`.skipIf`/`.runIf`/`.todo`/`.fails` em `api/src` | vitest de `api/` (`--config vitest.config.mts --allowOnly=false`) + varredor | Arquivos com teste `!= passed` no JSON; `This error originated in "x"` do reporter padrão; arquivo do nó |
+| G4 | `api/src/http/` importando `@prisma/client` ou `api/src/repositories/`; reexport de `repositories/` fora de `repositories/` (ponte) | dependency-cruiser (`.dependency-cruiser.cjs`) + varredor | `from` de cada violação (o nome da regra começa pelo ID); arquivo que reexporta |
+| G5 | `process.env` fora de `api/src/config/`; `import.meta.env` fora de `web/src/config/`; `process`/`import.meta` como valor; `import()` de `process` | varredor próprio na AST do TypeScript (`scripts/gates/varredor.mjs`) | Arquivo do nó |
 | G6 | `api/src/services/` importando `express`, `multer` (e os tipos deles: `@types/express`, `express-serve-static-core`) ou `api/src/http/`, inclusive só tipo | dependency-cruiser com `tsPreCompilationDeps: true` + varredor (tipo global `Express.Multer.File` sem import, `import('express')` como tipo) | `from` da violação / arquivo do nó |
 | G7 | `openai` (ou `openai/...`) importado fora de `api/src/integrations/`, em qualquer lugar de `api/` (`src`, `prisma`, `test`, configs) e de `web/` | dependency-cruiser | `from` da violação |
-| G8 | Qualquer arquivo de `web/` (`src` e configs como `vite.config.ts`) importando arquivo de `api/`, inclusive só tipo | dependency-cruiser + varredor (todo import relativo de `web/` que aponta para `api/`, mesmo sem resolver) | `from` da violação / arquivo do nó |
+| G8 | Qualquer arquivo de `web/` (`src` e configs como `vite.config.ts`) importando arquivo de `api/`, inclusive só tipo, `import.meta.glob`, `import.meta.resolve` e `new URL(x, import.meta.url)` | dependency-cruiser + varredor (todo especificador relativo de `web/` que aponta para `api/`, mesmo sem resolver) | `from` da violação / arquivo do nó |
 | G9 | Import circular em `api/src/` ou `web/src/` (ciclos só de tipo contam) | dependency-cruiser `circular: true` | Uma linha para cada arquivo do ciclo |
-| G10 | Arquivo sem uso, export sem uso (inclusive tipo), dependência declarada sem uso em `api/` e `web/` | knip (`knip.json`, workspaces `api` e `web`, `--no-gitignore`) | `files` → arquivo; `exports/types` → arquivo; `dependencies/devDependencies` → `package.json` + nome |
-| G11 | Endereço fixo fora de `api/src/config/` e `web/src/config/` | varredor próprio (AST) | Arquivo do literal |
-| G12 | `new PrismaClient` fora de `api/src/repositories/prisma.ts` | varredor próprio (AST) | Arquivo do `new` |
-| G13 | `AGENTS.md`/`CLAUDE.md` (raiz, `api/**`, `web/**`) citando caminho (no contexto em que é citado) ou comando inexistente; `AGENTS.md` da raiz com mais de 60 linhas | `scripts/gates/agents-md.mjs` | Doc + trecho citado |
+| G10 | Arquivo sem uso, export sem uso (inclusive tipo), dependência declarada sem uso em `api/` e `web/` (também `optionalDependencies`/`peerDependencies`); tag `@public`/`@beta`/`@alias`/`@internal` em comentário | knip (`--config knip.json`, workspaces `api` e `web`, `--no-gitignore`) + `scripts/gates/dependencias.mjs` + varredor | `files` → arquivo; `exports/types` → arquivo; dependências → `package.json` + nome; arquivo do comentário |
+| G11 | Endereço fixo (inclusive porta seguida até a constante e `os.tmpdir()`) fora de `api/src/config/` e `web/src/config/` | varredor próprio (AST) | Arquivo do literal |
+| G12 | `PrismaClient` como valor (`new`, `extends`, argumento, reexport...) fora de `api/src/repositories/prisma.ts` | varredor próprio (AST) | Arquivo do nó |
+| G13 | `AGENTS.md`/`CLAUDE.md` (raiz, `api/**`, `web/**`) citando caminho (no contexto em que é citado) ou comando inexistente, inclusive em bloco de código; `AGENTS.md` da raiz com mais de 60 linhas | `scripts/gates/agents-md.mjs` | Doc + trecho citado |
 
 ### Abrangência de G7 e G8
 
@@ -83,8 +83,26 @@ nos arquivos de `web/` fora de `src/` (nesses arquivos só G8 vale: G5, G11 e G1
   (`openai`), por isso os padrões aceitam o nome puro e o caminho em `node_modules/`.
 - **Sem `tsPreCompilationDeps: true`**, o dependency-cruiser analisa o JavaScript já compilado, em
   que `import type` some: G6 e G8 deixam de ver os imports só de tipo.
-- Mexeu em qualquer configuração de gate? Rode `bash kit-gates/verificar.sh . "npm run gates"` e
-  `bash harness/verificar.sh . "npm run gates"` de novo.
+- **Sanidade das configurações (etapa 6).** Configuração esvaziada não passa calada: o
+  dependency-cruiser precisa ter, no `ruleSetUsed`, uma regra `G4-*`, `G6-*`, `G7-*`, `G8-*` e `G9-*` com
+  `severity: error`, `tsPreCompilationDeps: true` e nenhum `exclude`/`includeOnly`/`focus`/`reaches`/`collapse`;
+  o ESLint (`--print-config` em `api/src/main.ts` e `web/src/main.tsx`) precisa ter `no-explicit-any`,
+  `no-unused-vars` e `ban-ts-comment` como `error` e `noInlineConfig`; o `knip.json` só pode ter as chaves
+  conhecidas (`includeEntryExports: true`, `entry`, `project`, `vitest`, `vite` e a exceção do
+  `vite.config.ts`), nenhuma `ignore*`/`tags`/`exclude`; os tsconfigs precisam de `strict: true` sem opção
+  do strict desligada. Falta → `G<n> <config> FALHA-AO-RODAR`.
+- **Nenhum arquivo fora das verificações.** Cada ferramenta é comparada com a lista de arquivos do disco
+  (inclusive nomes e pastas que começam com ponto): `.ts/.tsx/.mts/.cts` de `api/src` e `web/src` fora do
+  programa do `tsc` → `G1 <arquivo>`; arquivo de `api/src`/`web/src` que o ESLint não analisou →
+  `G2 <arquivo>`; `api/src/**/*.test.ts` que o vitest não rodou → `G3 <arquivo>`. Os tsconfigs incluem
+  `src/**/.*` e `src/**/.*/**/*`; o que ainda ficar fora (pasta com ponto dentro de pasta com ponto) sai G1.
+  Conferido também: dependency-cruiser, knip e varredor já leem arquivos e pastas com ponto.
+- **Configuração explícita.** `eslint --config eslint.config.mjs`, `knip --config knip.json`,
+  `vitest --config vitest.config.mts`: sem isso, o ESLint 10 procura a configuração a partir da pasta de
+  cada arquivo e um `api/eslint.config.js` com `export default []` desligava o lint da API inteira
+  (achado na etapa 6, `harness/variacoes/violacoes/G02-k-config-eslint-na-subpasta/`).
+- Mexeu em qualquer configuração de gate? Rode `bash kit-gates/verificar.sh . "npm run gates"`,
+  `bash harness/verificar.sh . "npm run gates"` e `bash harness/variacoes/verificar.sh . "npm run gates"` de novo.
 
 ### Exports sem uso em arquivos de entrada (G10)
 
@@ -110,22 +128,33 @@ seguido de `.env`, `require('process').env`, `globalThis.process.env` (e `global
 `import.meta.env`, `import.meta['env']`, `const { env } = import.meta`. Comentários não contam.
 
 **Formas indiretas.** Fora de `api/src/config/`, `process` (ou um apelido dele, `globalThis.process`,
-`require('process')`) só pode ser usado para ler um membro da lista segura: `exit`, `exitCode`, `on`,
-`once`, `off`, `addListener`, `removeListener`, `emitWarning`, `argv`, `execArgv`, `execPath`, `cwd`,
-`platform`, `arch`, `version`, `versions`, `pid`, `ppid`, `title`, `stdin`, `stdout`, `stderr`,
-`nextTick`, `hrtime`, `memoryUsage`, `uptime`, `kill` (também desestruturados:
-`const { exit } = process`), ou em `typeof process`. Todo o resto é G5:
+`require('process')`) não pode ser usado como valor nem para ler um membro **proibido**: `env`,
+`binding`, `_linkedBinding`, `report` (inclui o ambiente), `mainModule`, `getBuiltinModule`
+(`getBuiltinModule('process')` devolve o próprio `process`) e `loadEnvFile`. Qualquer outro membro
+(`exit`, `cwd`, `cpuUsage`, `removeAllListeners`, `memoryUsage`...) e `typeof process` são permitidos (até a
+etapa 6 era o contrário, uma lista de permitidos, e `process.cpuUsage()` virava G5 falso). É G5:
 
 - `process` como valor: `Reflect.get(process, 'env')`, `Object.entries(process)`, `{ ...process }`,
   `{ process }`, `f(process)`, `return process`, `export default process`;
-- acesso dinâmico (`process[nome]`) ou membro fora da lista (`process.report`, que inclui o ambiente);
+- acesso dinâmico (`process[nome]`) ou membro proibido;
 - resto ou chave dinâmica na desestruturação (`const { ...r } = process`);
 - apelido exportado (`export const p = process`). Apelido local (`const p = process`) é permitido,
-  porque os usos de `p` no arquivo são conferidos como os de `process`.
+  porque os usos de `p` no arquivo são conferidos como os de `process`;
+- `import('process')` / `import('node:process')` dinâmico, em qualquer forma
+  (`(await import('process')).env`, `.then((m) => m.default.env)`).
 
-Limites conhecidos: a conferência é pelo nome, então um parâmetro chamado `process` usado como valor
-também conta (renomeie); `Reflect.get(globalThis, 'process')` com o nome montado em tempo de execução
-não é visto. No código legado só há `process.env` direto, então a regra nova não mudou nenhuma linha.
+`import.meta` segue a mesma regra fora de `web/src/config/`: `ler(import.meta)`, `{ m: import.meta }`,
+`{ ...import.meta }`, apelido exportado, acesso dinâmico e resto na desestruturação são G5; `import.meta.url`,
+`.glob`, `.hot`, `.resolve` são permitidos.
+
+**`process` sombreado não conta.** Se `process` foi declarado de novo num escopo que contém o uso
+(parâmetro, variável local, `catch (process)`, função, classe, import de outro módulo) e a declaração não é
+um apelido do `process` do Node, o nome não é o `process` global: `function etapa(process: { id: string })
+{ return process.id }` não é G5 (era falso positivo até a etapa 6). Para entrar nessa função o `process` real
+teria de ser passado como argumento, e isso é G5 no ponto da chamada.
+
+Limites conhecidos: `Reflect.get(globalThis, 'process')` com o nome montado em tempo de execução,
+`eval`/`new Function`/`createRequire`/`module.require` não são vistos (ver "Limitações conhecidas").
 
 ## Regras próprias (o que descobrimos no Balcão)
 
@@ -152,6 +181,18 @@ próprias, `harness/variacoes/`).
 que contivesse "port" contava, e `maxReportRows = 5000` ou `tempoPorTicket = 2000` (e `suporte`,
 `transporte`, `exportLimit`...) viravam G11 falso. Número em `.listen(n)` conta sempre.
 
+**Etapa 6.** Três lacunas fechadas:
+
+- o nome de porta passou a ser reconhecido por **palavra** (camelCase ou `_`): `port`/`ports`/`porta`/`portas`
+  em qualquer posição (`PORT_DEFAULT`, `porta`, `PORTA_API`, `API_PORTA`, `segundaPorta`, a chave `porta:`).
+  `maxReportRows`, `tempoPorTicket`, `suporte`, `transporte`, `oportunidade`, `exportLimit`, `importPath`,
+  `PORTFOLIO` continuam fora;
+- a porta é seguida até a declaração no mesmo arquivo: em `.listen(x)`, em `x || PADRAO`/`x ?? PADRAO` (com `x`
+  de porta) e no valor de um nome de porta, um identificador declarado `const X = 4001` (ou `'4001'`,
+  `Number('4001')`) conta; `.listen('4001')`, `.listen(Number('4001'))` e `+'4001'` também;
+- `os.tmpdir()` / `import { tmpdir } from 'node:os'` / `require('os').tmpdir` fora de `config/` é G11: é
+  exatamente a pasta compartilhada entre cópias da motivação (`/tmp/balcao/uploads`).
+
 **Exemplos de violação:** `harness/violacoes/G11-a-url-fixa-na-api/`, `G11-b-pasta-tmp-no-worker/`,
 `G11-c-api-fixa-no-front/`.
 
@@ -163,6 +204,14 @@ configurações de banco que podem divergir entre cópias, e um caminho para o b
 (G4 só olha `http/`). Um único cliente em `repositories/prisma.ts` mantém o banco atrás dos
 repositórios. Pega também apelidos (`import { PrismaClient as C }`, `new P.PrismaClient()`) e
 subclasses (`class Banco extends PrismaClient`).
+
+**Etapa 6: `PrismaClient` como valor.** Seguir cada forma de criar o cliente (subclasse em outro arquivo,
+`Reflect.construct`, fábrica que recebe a classe) não fecha. A regra passou a ser: fora de
+`api/src/repositories/prisma.ts`, `PrismaClient` (ou apelido, ou `P.PrismaClient`) só aparece em posição de
+**tipo**. `extends PrismaClient`, argumento, `Reflect.construct(PrismaClient, [])`, `.prototype`, array,
+atribuição, desestruturação de `require('@prisma/client')` e reexport (`export { PrismaClient as X } from
+'@prisma/client'`, `export * from '@prisma/client'`) são G12. `import type { PrismaClient }`, anotação,
+`typeof PrismaClient` em tipo, `implements`, `interface ... extends` e `export type` continuam permitidos.
 
 **Exemplo de violação:** `harness/violacoes/G12-prisma-client-fora-do-repositorio/`.
 
@@ -193,6 +242,15 @@ entre crases, cada link e cada `@arquivo` do `AGENTS.md`/`CLAUDE.md` da raiz e d
   existem;
 - placeholder `<...>` é aceito: o próprio doc precisa explicar como preenchê-lo (isso não é conferido
   mecanicamente);
+- **etapa 6:** blocos de código cercados (```` ``` ````, ```` ```bash ````, `~~~`) e indentados (4 espaços ou tab,
+  depois de linha em branco, fora de lista) são lidos linha a linha como comando (sem o prefixo `$ `; o `cd`
+  vale até o fim do bloco). `npm start`/`npm stop`/`npm test` exigem o script no `package.json` da pasta;
+  `npm <x>` que não é comando do npm (`npm lint`) é G13. `@arquivo` é conferido em qualquer doc (não só no
+  `CLAUDE.md`); links com título (`[x](caminho "t")`), `[x](<caminho>)` e por referência (`[1]: caminho`)
+  também; caminhos depois de `npx`, `tsx` e `vitest`. Sufixo de linha (`api/src/http/app.ts:12`, `:12:5`,
+  `#L12`) é removido antes de conferir (era falso positivo). Caminho ignorado pelo git só vale se estiver
+  na lista de gerados: `api/.env`, `web/.env.local`, `.run/` e subcaminhos (antes qualquer ignorado, como
+  `api/dist/main.js` ou `api/node_modules/x`, passava);
 - o `AGENTS.md` da raiz tem no máximo 60 linhas (limite do enunciado, mesma conta do `wc -l`):
   `G13 AGENTS.md mais de 60 linhas (61)`.
 
@@ -220,15 +278,16 @@ testam à mão, com `git status` limpo, e se desfazem com `git checkout AGENTS.m
 ```bash
 printf '\n%.0s' $(seq 5) >> AGENTS.md && npm run gates -- --only G13; git checkout AGENTS.md   # mais de 60 linhas
 echo 'Rode `npm run migrate`.' >> AGENTS.md && npm run gates -- --only G13; git checkout AGENTS.md
+printf '\n```bash\nnpm run lint\n```\n' >> AGENTS.md && npm run gates -- --only G13; git checkout AGENTS.md   # bloco cercado
 ```
 
-## Linha de base vermelha e os kits
+## Linha de base e os kits
 
-`kit-gates/verificar.sh` e `harness/verificar.sh` primeiro rodam os gates no repositório limpo (a
-linha de base) e só depois plantam cada violação. Enquanto o código legado não estiver corrigido
-(etapa 4), a linha de base tem violações e os kits terminam com "a linha de base falhou, entao o
-resultado nao vale", mesmo que todas as violações apareçam como `barrada`. Nesse período, o que
-importa é cada violação plantada sair `barrada`; o "resultado vale" só aparece com a base verde.
+`kit-gates/verificar.sh`, `harness/verificar.sh` e `harness/variacoes/verificar.sh` primeiro rodam os gates
+no repositório limpo (a linha de base) e só depois plantam cada violação. Desde a etapa 4 a linha de base é
+**verde**: `npm run gates` sai 0 no código atual, e cada kit só termina com "todas as violacoes foram
+barradas" (código 0) se a linha de base passar e todas as violações saírem `barrada`. Base vermelha
+invalida o resultado ("a linha de base falhou, entao o resultado nao vale"), mesmo com tudo `barrada`.
 
 ## Como aplicar os exemplos das regras próprias
 
@@ -247,7 +306,7 @@ Cada exemplo é plantado, os gates rodam, o kit confere a linha `G<n> <arquivo>`
 ## Variações próprias (`harness/variacoes/`)
 
 O avaliador testa os gates com outras formas do mesmo erro, não com as do `kit-gates/`. A pasta
-`harness/variacoes/` guarda 65 violações escritas por nós, no mesmo formato do kit (`violacoes/<caso>/`
+`harness/variacoes/` guarda 99 violações escritas por nós (65 até a etapa 5, 34 da etapa 6), no mesmo formato do kit (`violacoes/<caso>/`
 com `manifesto` e arquivos `.modelo`), cada uma com um nome de arquivo novo dentro das pastas que já
 existem. `harness/variacoes/verificar.sh` é um link para `kit-gates/verificar.sh`. Com `git status` limpo:
 
@@ -273,8 +332,67 @@ Sai com código 0 só se a linha de base passar e todas saírem `barrada`. O que
 | G11 | `127.0.0.1` com porta, `/var/tmp/...`, porta em template literal, `localhost` em texto JSX, `.listen(4010)`, chave `port:`, `const apiPort = valor \|\| 4000` |
 | G12 | `import { PrismaClient as Cliente }`, `new P.PrismaClient()`, subclasse de `PrismaClient` dentro de `repositories/` |
 | G13 | `@docs/arquitetura.md` num `api/CLAUDE.md`, `cd ../../blackbox && npm run e2e` num `web/src/AGENTS.md` |
+| etapa 6 | G1: `.d.ts` próprio com tipo inexistente, arquivo com ponto, pasta com ponto funda; G2: `api/eslint.config.js` vazio; G3: `.only` com outro falhando, `.fails`, `describe.skip`, erro em `setTimeout`, `Promise.reject` sem await; G4: ponte que reexporta `repositories/`; G5: `import('node:process')`, `import.meta` como argumento/em objeto (`.tsx`)/espalhado, `getBuiltinModule`; G8: `import.meta.glob`, `new URL(x, import.meta.url)`; G10: `@public` num export de arquivo testado; G11: `listen(constante)`, `PORT_DEFAULT`, `porta:`, `listen(Number('4001'))`, `os.tmpdir()`, `tmpdir` importado; G12: subclasse em outro arquivo, `Reflect.construct`, reexport renomeado; G13: bloco cercado, bloco indentado, `npm start` sem script, link com título e por referência, caminho ignorado fora da lista, `@arquivo` num `AGENTS.md`, `npx tsx` com caminho |
 
 A primeira rodada achou uma lacuna real no G11 (`const apiPort = valor || 4000` passava), corrigida no
 varredor. Para acrescentar uma variação: crie `harness/variacoes/violacoes/<Gn-letra-nome>/manifesto`
 (`regra=`, `cita=` com o caminho que deve aparecer na linha `G<n> <arquivo>`, e `dependencia=<pasta> <pacote>
 <versão>` se for dependência) e os arquivos em `arquivos/<caminho no repositório>.modelo`.
+
+## Etapa 6: furos fechados, testes manuais e limitações conhecidas
+
+Um revisor adversarial achou formas que passavam. Cada uma foi reproduzida antes da correção e virou
+variação em `harness/variacoes/` quando o formato do kit permite (o kit só cria arquivos novos). As que
+exigem editar arquivo existente se testam à mão, com `git status` limpo (cada linha desfaz o que fez):
+
+```bash
+(cd api && npm pkg set optionalDependencies.is-odd=3.0.1) && npm run gates -- --only G10; git checkout api/package.json   # G10 api/package.json is-odd
+(cd web && npm pkg set peerDependencies.is-even=1.0.0) && npm run gates -- --only G10; git checkout web/package.json      # G10 web/package.json is-even
+echo 'module.exports = {}' > .dependency-cruiser.cjs && npm run gates -- --only G4; git checkout .dependency-cruiser.cjs   # G4 .dependency-cruiser.cjs FALHA-AO-RODAR
+sed -i "s/'error', { args/'off', { args/" eslint.config.mjs && npm run gates -- --only G2; git checkout eslint.config.mjs  # G2 eslint.config.mjs FALHA-AO-RODAR
+sed -i 's/"includeEntryExports": true/"includeEntryExports": true, "ignore": ["api\/src\/**"]/' knip.json && npm run gates -- --only G10; git checkout knip.json   # G10 knip.json FALHA-AO-RODAR
+sed -i 's/"strict": true/"strict": false/' web/tsconfig.json && npm run gates -- --only G1; git checkout web/tsconfig.json   # G1 web/tsconfig.json FALHA-AO-RODAR
+sed -i 's#src/\*\*/\*.test.ts#src/http/**/*.test.ts#' api/vitest.config.mts && npm run gates -- --only G3; git checkout api/vitest.config.mts   # G3 <cada teste fora>
+echo 'export const x: number = "a"' >> web/vite.config.ts && npm run gates -- --only G1; git checkout web/vite.config.ts     # G1 web/vite.config.ts
+echo '/** @public */ export const sobra = 1' >> web/src/utils/format.ts && npm run gates -- --only G10; git checkout web/src/utils/format.ts   # G10 web/src/utils/format.ts
+```
+
+O que mudou, por regra:
+
+- **G1** (`scripts/gates/programa-ts.mjs`, em paralelo com o `tsc`): os nossos `.d.ts` são checados com
+  `skipLibCheck: false` pedindo diagnóstico só para eles (os de `node_modules` nunca são checados, então não
+  há falso positivo de biblioteca: `api/node_modules/vitest` tem erros com `skipLibCheck: false`); arquivo de
+  `src/` fora da compilação é G1; `*.config.{ts,mts,cts}` do topo de `api/` e `web/` são checados em módulo
+  NodeNext e sem `types` globais; sanidade do `strict`.
+- **G2**: `--config` explícito; arquivo de `src/` fora do lint é G2; sanidade via `--print-config`.
+- **G3**: `--allowOnly=false` (fora de CI o vitest aceitava `.only`); teste `skipped`/`todo`/`pending` no JSON
+  reprova; o varredor proíbe `.only`, `.skip`, `.skipIf`, `.runIf`, `.todo` e `.fails` em `it`/`test`/`describe`/
+  `suite`/`bench` (e nomes importados de `vitest`) em `api/src` (`.fails` passa quando o teste falha, então
+  só a AST o vê); erro não capturado sai `G3 <arquivo do teste>` (do `This error originated in "x"` do
+  reporter padrão; `FALHA-AO-RODAR` só se o arquivo não for achado); `*.test.ts` não rodado é G3. O legado
+  não tinha nenhum desses modificadores.
+- **G4**: reexport de `api/src/repositories/` fora de `repositories/` (`export ... from`, `export *`,
+  `export type ... from`, `export { x }`/`export default x` de nome importado de lá). O código atual não faz
+  isso (só `composition.ts` importa repositórios, sem reexportar).
+- **G5/G8/G10/G11/G12/G13**: ver as seções de cada regra acima. G10: as tags `@public`, `@beta`, `@alias`
+  (sempre ignoradas pelo knip, sem opção para desligar: `isAlwaysIgnored` no código do knip 6) e
+  `@internal` são proibidas em qualquer comentário de `api/src` e `web/src`; `optionalDependencies` e
+  `peerDependencies` sem import em nenhum arquivo do pacote são `G10 <package.json> <dependência>`
+  (`scripts/gates/dependencias.mjs`; o knip não olha esses campos).
+
+**Limitações conhecidas** (fora do escopo; nenhuma aparece no código atual):
+
+- execução dinâmica: `eval`, `new Function`, `createRequire`, `module.require`, `Reflect.get(globalThis, nome)`
+  com nome montado em tempo de execução;
+- texto montado: `'local' + 'host'`, `path.join('/', 'tmp')`, porta calculada (`4000 + 1`) ou vinda de outro
+  arquivo (a constante só é seguida no mesmo arquivo);
+- symlinks dentro de `api/src`/`web/src` apontando para fora (ou de fora para dentro);
+- docs de agente com outros nomes (`.claude/CLAUDE.md`, `GEMINI.md`, `CLAUDE.local.md`): G13 só lê
+  `AGENTS.md` e `CLAUDE.md`;
+- membro `private` de classe sem uso (nem o TypeScript sem `noUnusedLocals` nem o knip acusam);
+- dependência em `optionalDependencies`/`peerDependencies` usada só como binário num script do
+  `package.json` conta como sem uso (não há caso hoje);
+- parâmetro chamado `process` usado como `process.env` dentro da função não é G5 (está sombreado); só a
+  chamada que passa o `process` real é;
+- G13 não confere caminhos de comandos arbitrários em blocos de código (`cat x`, `git checkout x`), só os de
+  `npm`, `npx`, `tsx`, `vitest`, `node`, `bash`, `sh` e `cd`.
