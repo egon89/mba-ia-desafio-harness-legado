@@ -14,10 +14,24 @@ Sai com código 0 só se a lista estiver vazia. Se uma ferramenta não roda (cra
 inválida, dependências não instaladas), a linha vira `G<n> <alvo> FALHA-AO-RODAR` e o comando falha:
 ferramenta quebrada nunca conta como "passou".
 
-- `npm run gates -- --only G1,G2` roda só as regras pedidas (o hook de pre-commit usa isso).
+- `npm run gates -- --only G1,G2` roda só as regras pedidas.
 - Dependências das ferramentas: `devDependencies` do `package.json` da raiz, instaladas pelo
   `npm run up` com `npm ci`. G1 usa o `typescript` da raiz com o `tsconfig.json` de cada pasta;
   G3 usa o `vitest` de `api/`.
+
+## Hook de pre-commit
+
+`.githooks/pre-commit` roda **todos** os gates (`--only G1,...,G13`, a lista explícita no hook mostra
+G1 tipo e G2 lint) na raiz da cópia em que o commit é feito (`git rev-parse --show-toplevel`, então
+numa worktree roda nos arquivos dela) e bloqueia o commit se qualquer um falhar. Fica ativo com
+`git config core.hooksPath .githooks`, gravado pelo `npm run up` e pelo `prepare` do `npm ci` da raiz.
+Sem as dependências das ferramentas, bloqueia pedindo `npm run up`, nunca passa em silêncio.
+
+**Árvore de trabalho × índice.** Os gates leem a árvore de trabalho, não o que está no índice. Para o
+resultado valer para o commit, o hook recusa quando há arquivo de `api/` ou `web/` modificado e não
+adicionado, ou novo e não adicionado (mensagem com a lista). Adicione tudo ou guarde o resto com
+`git stash -u --keep-index` antes de commitar. Mudanças fora de `api/` e `web/` (docs, configurações
+de gate) não entram nessa recusa: cuidado ao commitar só parte delas.
 
 ## Regras e ferramentas
 
