@@ -6,10 +6,11 @@ import ticketRoutes from './routes/tickets'
 import attachmentRoutes from './routes/attachments'
 import statsRoutes from './routes/stats'
 import { errorHandler, notFoundHandler } from './errors'
+import { serverConfig } from '../config/server'
 
 export const app = express()
 
-app.use(cors({ origin: 'http://localhost:5173' }))
+app.use(cors({ origin: serverConfig.webOrigin }))
 app.use(express.json())
 
 app.use('/api/health', healthRoutes)
