@@ -329,20 +329,37 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
         }
       }
     }
-    // G11: porta fixa (número de porta passado a .listen(), em `port: 4000`, `PORT || 4000`, `const port = 4000`)
+    // G11: porta fixa (número de porta passado a .listen(), em `port: 4000`, `PORT || 4000`, `const port = 4000`,
+    // `const apiPort = x || 4000`, `port = 4000`, `{ port = 4000 }`, `apiPort ?? (cond ? 4000 : 4001)`)
     if (!naConfig && ts.isNumericLiteral(n)) {
       const valor = Number(n.text)
       if (valor >= 1024 && valor <= 65535) {
-        const pai = n.parent
+        const PADRAO = [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken]
         let suspeito = false
-        if (ts.isCallExpression(pai) && pai.arguments.includes(n)) {
+        // Sobe enquanto o número é o valor da expressão: parênteses/`as`, lado direito de `||`/`??`
+        // (o padrão), ramos de `?:`. Em cada `a || n` confere se `a` é nome de porta.
+        let atual = n
+        let pai = n.parent
+        for (;;) {
+          if (ts.isParenthesizedExpression(pai) || ts.isAsExpression(pai) || ts.isNonNullExpression(pai) ||
+            ts.isSatisfiesExpression?.(pai) || ts.isTypeAssertionExpression(pai)) {
+            // segue subindo
+          } else if (ts.isBinaryExpression(pai) && pai.right === atual && PADRAO.includes(pai.operatorToken.kind)) {
+            if (ehNomeDePorta(ultimoNome(pai.left))) suspeito = true
+          } else if (ts.isConditionalExpression(pai) && pai.condition !== atual) {
+            // segue subindo
+          } else break
+          atual = pai
+          pai = pai.parent
+        }
+        if (ts.isCallExpression(pai) && pai.arguments.includes(atual)) {
           const f = desembrulhar(pai.expression)
-          suspeito = ts.isPropertyAccessExpression(f) && f.name.text === 'listen'
-        } else if ((ts.isPropertyAssignment(pai) || ts.isVariableDeclaration(pai)) && pai.initializer === n) {
-          suspeito = ehNomeDePorta(ultimoNome(pai.name))
-        } else if (ts.isBinaryExpression(pai) && pai.right === n &&
-          [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(pai.operatorToken.kind)) {
-          suspeito = ehNomeDePorta(ultimoNome(pai.left))
+          if (ts.isPropertyAccessExpression(f) && f.name.text === 'listen') suspeito = true
+        } else if ((ts.isPropertyAssignment(pai) || ts.isVariableDeclaration(pai) || ts.isParameter(pai) ||
+          ts.isBindingElement(pai) || ts.isPropertyDeclaration(pai)) && pai.initializer === atual) {
+          if (ehNomeDePorta(ultimoNome(pai.name))) suspeito = true
+        } else if (ts.isBinaryExpression(pai) && pai.right === atual && pai.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+          if (ehNomeDePorta(ultimoNome(pai.left))) suspeito = true
         }
         if (suspeito) achar('G11', n, `porta fixa ${n.text}`)
       }

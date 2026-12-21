@@ -141,8 +141,11 @@ etapa 2 levou tudo isso para `api/src/config/server.ts` e `web/src/config/env.ts
 **O que conta como endereço fixo** (em string, template ou texto JSX, nunca em comentário):
 `localhost`, `127.x.x.x`, `0.0.0.0`, `[::1]`, qualquer `esquema://host:porta` (em template,
 `http://${host}:4000` também conta), caminhos `/tmp/...` e `/var/tmp/...`, e número de porta
-(1024–65535) passado a `.listen()`, atribuído a algo chamado `port`/`PORT` ou usado como padrão em
-`PORT || 4000`.
+(1024–65535) passado a `.listen()`, atribuído a algo chamado `port`/`PORT` (`const port = 4000`,
+`port = 4000`, `{ port = 4000 }`, parâmetro ou campo de classe) ou usado como padrão em `PORT || 4000`.
+O número é seguido através de parênteses, `as`, `||`/`??` e `?:`: `const apiPort = valor || 4000` e
+`listen(c ? 4000 : 4001)` também contam (antes só o número direto contava; achado pelas variações
+próprias, `harness/variacoes/`).
 
 **Quando um nome é "de porta".** Só `port`, `PORT` ou nomes terminados em `Port`, `_PORT` ou `_port`
 (`apiPort`, `DB_PORT`, `process.env.API_PORT ?? 4000`, a chave `port` de um objeto). Antes qualquer nome
