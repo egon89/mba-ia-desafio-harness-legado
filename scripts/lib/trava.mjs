@@ -15,6 +15,8 @@ import net from 'node:net'
 const HOST = '127.0.0.1'
 export const PORTA_TRAVA = Number(process.env.BALCAO_TRAVA_PORTA) || 47999
 const ASSINATURA = 'balcao-trava'
+const GENERICO = 'outra cópia (ocupada, sem responder)'
+const ESPERA_NOME_MS = 15_000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 function escutar(dono) {
@@ -53,7 +55,11 @@ function quemTem() {
 
 // Espera a trava (até `timeoutMs`) e devolve { soltar() }. `dono` aparece para quem espera.
 export async function travar(dono, { timeoutMs = 5 * 60_000, avisar = console.log } = {}) {
-  const limite = Date.now() + timeoutMs
+  const inicio = Date.now()
+  const limite = inicio + timeoutMs
+  // Um aviso só, com o caminho e o pid da dona: o silêncio (dona ocupada) não gera aviso enquanto
+  // ainda dá para descobrir quem é; só depois de ESPERA_NOME_MS sem nome sai o aviso genérico, e aí
+  // não sai outro. Só uma dona diferente (outra cópia pegou a trava) gera um novo aviso.
   let avisado = ''
   for (;;) {
     const { server, err } = await escutar(dono)
@@ -66,10 +72,14 @@ export async function travar(dono, { timeoutMs = 5 * 60_000, avisar = console.lo
       avisar(`  aviso: a porta ${HOST}:${PORTA_TRAVA} da trava está com outro programa; seguindo sem a trava`)
       return { soltar: async () => {} }
     }
-    const quem = outro === SILENCIO ? 'outra cópia (ocupada, sem responder)' : outro
-    if (quem && !(outro === SILENCIO && avisado) && quem !== avisado) {
-      avisar(`  esperando a trava de portas: ${quem}`)
-      avisado = quem
+    if (outro === SILENCIO) {
+      if (!avisado && Date.now() - inicio >= ESPERA_NOME_MS) {
+        avisado = GENERICO
+        avisar(`  esperando a trava de portas: ${GENERICO}`)
+      }
+    } else if (outro && outro !== avisado && avisado !== GENERICO) {
+      avisado = outro
+      avisar(`  esperando a trava de portas: ${outro}`)
     }
     if (Date.now() > limite) {
       // Não trava a subida para sempre: segue com a nova tentativa por porta ocupada como proteção.
