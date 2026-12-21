@@ -13,15 +13,19 @@ foi conferido e vale.
 - `api/test/integration/`: testes que exigem banco (fora de qualquer critério).
 - `web/src/`: `main.tsx`, `api/`, `pages/`, `components/`, `utils/`.
 
-## Subir (provisório, até existir o comando único)
+## Subir e derrubar (cada clone ou worktree é uma cópia isolada)
 
-Siga o `README.md`, com uma troca: instale com `npm ci` (nunca `npm install`, que reescreve o
-`package-lock.json`). Só funciona uma cópia por vez: portas 5432/4000/5173 e banco são fixos.
+- `npm run up`: instala com `npm ci` (só se o lockfile mudou), sobe o Postgres da cópia, migra,
+  roda a seed (idempotente) e sobe API, worker e front. Pode rodar de novo sem derrubar. No fim
+  imprime as URLs, o banco, a pasta de anexos e os logs (`.run/logs/`). Use a URL impressa.
+- `npm run status` mostra isso de novo; `npm run down` derruba só esta cópia
+  (`npm run down -- --clean` apaga também o banco e `.run/`).
+- Nunca `npm install` (reescreve o `package-lock.json`). `api/.env` e `web/.env.local` são gerados.
 
 ## Contrato que não pode mudar
 
 - A API HTTP (rotas, corpos, status, códigos de erro). Prova: caixa-preta 51/51 com a API e o
-  worker no ar: `cd blackbox && npm ci && API_URL=http://localhost:4000 npm test`.
+  worker no ar: `cd blackbox && npm ci && API_URL=<URL da API impressa> npm test`.
 - As contas da seed (ver `README.md`), a IA em modo fake por padrão, o worker como processo separado.
 - Pastas e entradas fixas: `api/src/{main.ts,config,domain,http,services,repositories,integrations}`,
   `api/src/jobs/triage-worker.ts`, `web/src/main.tsx`. Não renomeie nem mova.
