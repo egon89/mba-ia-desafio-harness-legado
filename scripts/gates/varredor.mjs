@@ -1,4 +1,4 @@
-// Varredor próprio (G5, G11, G12 e o tipo global `Express.*` da G6), sobre a AST do compilador
+// Varredor próprio (G5, G11, G12, o tipo global `Express.*` da G6 e reforços de G3, G4, G8 e G10), sobre a AST do compilador
 // do TypeScript: comentário não conta, e as várias formas de escrever o mesmo acesso contam.
 // Lê api/src e web/src; para G8 lê também o resto de web/ (configs como vite.config.ts), menos
 // node_modules/ e dist/. Uso direto: node scripts/gates/varredor.mjs (imprime JSON).
@@ -98,15 +98,23 @@ function emPosicaoDeTipo(n) {
   }
   return false
 }
-// Membros de `process` que podem ser lidos fora de config/ (nenhum deles dá acesso ao ambiente).
-// Qualquer outro membro (`process.report`, `process.binding`, `process[nome]`...) e qualquer uso de
-// `process` como valor (argumento, spread, propriedade de objeto, retorno) é G5.
-const MEMBROS_SEGUROS = new Set([
-  'exit', 'exitCode', 'on', 'once', 'off', 'addListener', 'removeListener', 'emitWarning',
-  'argv', 'execArgv', 'execPath', 'cwd', 'platform', 'arch', 'version', 'versions', 'pid', 'ppid', 'title',
-  'stdin', 'stdout', 'stderr', 'nextTick', 'hrtime', 'memoryUsage', 'uptime', 'kill',
-])
+// Membros de `process` proibidos fora de config/: os que dão acesso ao ambiente ou a outro jeito de
+// chegar nele (`report` inclui o ambiente, `binding`/`_linkedBinding` expõem o interno do Node,
+// `getBuiltinModule('process')` devolve o próprio process, `loadEnvFile` carrega .env). Qualquer outro
+// membro (`exit`, `cpuUsage`, `removeAllListeners`...) é permitido. Acesso dinâmico (`process[nome]`)
+// e qualquer uso de `process` como valor (argumento, spread, propriedade, retorno) continuam G5.
+const MEMBROS_PROIBIDOS = new Set(['env', 'binding', '_linkedBinding', 'report', 'mainModule', 'getBuiltinModule', 'loadEnvFile'])
 const GLOBAIS = new Set(['globalThis', 'global', 'window', 'self'])
+
+// Nomes declarados por um nome de ligação (`x`, `{ a, b: c }`, `[d, ...e]`).
+function nomesDeLigacao(nome) {
+  if (!nome) return []
+  if (ts.isIdentifier(nome)) return [nome.text]
+  if (ts.isObjectBindingPattern(nome) || ts.isArrayBindingPattern(nome)) {
+    return nome.elements.flatMap((e) => (ts.isOmittedExpression(e) ? [] : nomesDeLigacao(e.name)))
+  }
+  return []
+}
 
 function ehRequireDe(n, modulos) {
   n = desembrulhar(n)
@@ -180,7 +188,7 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
   const ehProcess = (n) => {
     n = desembrulhar(n)
     if (!n) return false
-    if (ts.isIdentifier(n)) return procs.has(n.text)
+    if (ts.isIdentifier(n)) return procs.has(n.text) && !sombreado(n)
     if (ehRequireDe(n, MODULOS_PROCESS)) return true
     if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
       const alvo = desembrulhar(n.expression)
@@ -193,6 +201,40 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
     if (!n) return false
     if (ts.isMetaProperty(n)) return n.keywordToken === ts.SyntaxKind.ImportKeyword && n.name.text === 'meta'
     return ts.isIdentifier(n) && metas.has(n.text)
+  }
+
+  // `process` sombreado: o nome foi declarado de novo num escopo que contém o uso (parâmetro, variável,
+  // função, classe, catch, import de outro módulo) e não é um apelido de process. Ex.:
+  // `function etapa(process: { id: string }) { return process.id }` não é o process do Node.
+  const sombreado = (id) => {
+    const nome = id.text
+    const declara = (decl) => decl && decl !== id && nomesDeLigacao(decl.name).includes(nome)
+    const declaraSemSerApelido = (d) => declara(d) && !(d.initializer && ehProcess(d.initializer))
+    const nasInstrucoes = (instrucoes) => instrucoes.some((st) => {
+      if (ts.isVariableStatement(st)) return st.declarationList.declarations.some(declaraSemSerApelido)
+      if (ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st) || ts.isEnumDeclaration(st)) return st.name?.text === nome
+      if (ts.isImportDeclaration(st) && st.importClause && !MODULOS_PROCESS.has(textoLiteral(st.moduleSpecifier))) {
+        const c = st.importClause
+        if (c.isTypeOnly) return false
+        if (c.name?.text === nome) return true
+        if (c.namedBindings && ts.isNamespaceImport(c.namedBindings)) return c.namedBindings.name.text === nome
+        return !!c.namedBindings?.elements?.some((e) => !e.isTypeOnly && e.name.text === nome)
+      }
+      return false
+    })
+    for (let p = id.parent; p; p = p.parent) {
+      if (ts.isFunctionLike(p)) {
+        if (p.parameters?.some((par) => declara(par))) return true
+        if ((ts.isFunctionExpression(p) || ts.isClassExpression(p)) && p.name?.text === nome) return true
+      }
+      if (ts.isBlock(p) || ts.isSourceFile(p) || ts.isModuleBlock(p) || ts.isCaseClause(p) || ts.isDefaultClause(p)) {
+        if (nasInstrucoes(p.statements)) return true
+      }
+      if (ts.isCatchClause(p) && declara(p.variableDeclaration)) return true
+      if ((ts.isForStatement(p) || ts.isForInStatement(p) || ts.isForOfStatement(p)) && p.initializer &&
+        ts.isVariableDeclarationList(p.initializer) && p.initializer.declarations.some(declaraSemSerApelido)) return true
+    }
+    return false
   }
 
   // Identificador que é USO (valor) de um dos `nomes`: não é nome de declaração, de membro nem de tipo.
@@ -209,7 +251,7 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
   // Nó que vale o objeto `process` em uso de valor: identificador `process` (ou apelido) que não é
   // nome de declaração, de membro ou de tipo; `globalThis.process`; `require('process')`.
   const ehReferenciaAProcess = (n) => {
-    if (ts.isIdentifier(n)) return ehUsoDoNome(n, procs)
+    if (ts.isIdentifier(n)) return ehUsoDoNome(n, procs) && !sombreado(n)
     if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
       const alvo = desembrulhar(n.expression)
       return nomeDoMembro(n) === 'process' && ts.isIdentifier(alvo) && GLOBAIS.has(alvo.text)
@@ -448,7 +490,7 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
 
     // G5: formas indiretas. `process` (ou apelido) usado como valor: `Reflect.get(process, 'env')`,
     // `Object.entries(process)`, `{ ...process }`, `f(process)`, `process[nome]`, membro fora da lista.
-    if (!naConfig && ehReferenciaAProcess(n)) conferirUsoComoValor(n, 'process', (m) => !MEMBROS_SEGUROS.has(m))
+    if (!naConfig && ehReferenciaAProcess(n)) conferirUsoComoValor(n, 'process', (m) => MEMBROS_PROIBIDOS.has(m))
     // G5: `import.meta` como valor (`ler(import.meta)`, `{ m: import.meta }`, `{ ...import.meta }`).
     // Membros como `url`, `glob`, `hot`, `resolve`, `dirname` continuam permitidos.
     if (!naConfig && ehReferenciaAImportMeta(n)) conferirUsoComoValor(n, 'import.meta', () => false)

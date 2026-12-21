@@ -1,0 +1,3 @@
+const proc = process.getBuiltinModule('node:process')
+
+export const chave = proc.env.CHAVE
