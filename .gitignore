@@ -1,5 +1,8 @@
 node_modules
 .env
-dist
+# Saídas de build reais, ancoradas na raiz: `dist` solto ignoraria também pastas dist/ dentro de
+# api/src, web/src ou harness/ (código que os gates leem, mas que nunca entraria no commit).
+/api/dist/
+/web/dist/
 .run/
 web/.env.local

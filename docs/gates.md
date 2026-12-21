@@ -41,6 +41,16 @@ Adicione tudo ou guarde o resto com `git stash -u --keep-index` antes de commita
 arquivos (`docs/`, `harness/`, `scripts/ambiente.mjs`, `README.md`) não mudam o resultado dos gates e
 podem ficar fora do commit.
 
+**Nada ignorado onde tudo deve ser versionado.** O hook também recusa o commit se houver arquivo
+**ignorado** pelo Git em `harness/`, `api/src/` ou `web/src/` (`git ls-files --others --ignored
+--exclude-standard -- harness api/src web/src`, sem `node_modules`), listando os arquivos. Um arquivo
+assim é lido pelos gates e pelos kits nesta cópia, mas nunca entra no commit: num clone limpo o
+resultado é outro. Aconteceu com um `dist` sem âncora no `.gitignore`, que escondia os `.modelo` de
+`harness/variacoes/violacoes/G02-i-any-em-pasta-dist` e `G10-h-arquivo-em-pasta-dist` (99/99 aqui,
+97/99 no clone). Por isso o `.gitignore` só ignora as saídas de build reais, ancoradas
+(`/api/dist/`, `/web/dist/`). Para ver a regra que ignora um arquivo: `git check-ignore -v <arquivo>`;
+corrija o `.gitignore` e adicione o arquivo, ou apague-o se for sobra.
+
 ## Regras e ferramentas
 
 | Regra | O que barra | Ferramenta (configuração) | Como a linha `G<n> <arquivo>` é gerada |
