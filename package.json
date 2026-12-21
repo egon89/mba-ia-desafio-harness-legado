@@ -8,5 +8,12 @@
     "up": "node scripts/ambiente.mjs up",
     "down": "node scripts/ambiente.mjs down",
     "status": "node scripts/ambiente.mjs status"
+  },
+  "devDependencies": {
+    "dependency-cruiser": "^18.9.1",
+    "eslint": "^10.17.0",
+    "knip": "^6.57.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.77.0"
   }
 }
