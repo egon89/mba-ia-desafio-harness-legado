@@ -49,7 +49,7 @@ de gate) não entram nessa recusa: cuidado ao commitar só parte delas.
 | G10 | Arquivo sem uso, export sem uso (inclusive tipo), dependência declarada sem uso em `api/` e `web/` | knip (`knip.json`, workspaces `api` e `web`, `--no-gitignore`) | `files` → arquivo; `exports/types` → arquivo; `dependencies/devDependencies` → `package.json` + nome |
 | G11 | Endereço fixo fora de `api/src/config/` e `web/src/config/` | varredor próprio (AST) | Arquivo do literal |
 | G12 | `new PrismaClient` fora de `api/src/repositories/prisma.ts` | varredor próprio (AST) | Arquivo do `new` |
-| G13 | `AGENTS.md`/`CLAUDE.md` (raiz, `api/**`, `web/**`) citando caminho ou comando inexistente | `scripts/gates/agents-md.mjs` | Doc + trecho citado |
+| G13 | `AGENTS.md`/`CLAUDE.md` (raiz, `api/**`, `web/**`) citando caminho (no contexto em que é citado) ou comando inexistente; `AGENTS.md` da raiz com mais de 60 linhas | `scripts/gates/agents-md.mjs` | Doc + trecho citado |
 
 ### Abrangência de G7 e G8
 
@@ -163,20 +163,53 @@ subclasses (`class Banco extends PrismaClient`).
 entre crases, cada link e cada `@arquivo` do `AGENTS.md`/`CLAUDE.md` da raiz e de qualquer subpasta de
 `api/` e `web/`:
 
-- caminho (tem `/` ou extensão conhecida): existe a partir da pasta do doc, da raiz, de `api/src/` ou de
-  `web/src/`, ou é gerado e está no `.gitignore` (ex.: `api/.env`, `.run/logs/`); `{a,b}` exige cada
-  alternativa; `*`/`**` exige que case com algum arquivo;
+- caminho (tem `/` ou extensão conhecida): existe **no contexto em que é citado**, numa única base (ou
+  é gerado e está no `.gitignore`, ex.: `api/.env`, `.run/logs/`):
+  1. `./x` e `../x`: a partir da pasta do doc;
+  2. mais de um segmento e o primeiro é um item da raiz (`api/`, `web/`, `docs/`, `scripts/`,
+     `harness/`, `kit-gates/`, `blackbox/`, `.githooks/`, ... ou um gerado como `.run/`): a partir da
+     raiz, e só dela (`api/src/utils/` precisa existir em `api/src/`, não serve `web/src/utils/`);
+  3. caminho curto (`domain/errors.ts`, `utils/`, `main.ts`) dentro de um item de lista que cita uma
+     pasta seguida de dois-pontos (`` `api/src/`: `main.ts`, `domain/` (`domain/errors.ts`), `jobs/` ``):
+     a partir dessa pasta, e só dela, até o fim do item (próximo item, título ou linha em branco);
+  4. caminho curto sem essa pasta no item: no `AGENTS.md`/`CLAUDE.md` da raiz, a partir da raiz (então
+     `` `domain/errors.ts` `` solto é G13: escreva `api/src/domain/errors.ts`); num doc de subpasta, a
+     pasta do doc e, se não existir lá, a raiz.
+
+  `{a,b}` exige cada alternativa; `*`/`**` exige que case com algum arquivo;
 - comando (`npm run x`, `npm test`, `npm ci`, `cd pasta`, `node|bash|sh arquivo`, encadeados com `&&`),
   rodado na pasta do doc: o script existe no `package.json` da pasta em que roda, a pasta e o arquivo
   existem;
 - placeholder `<...>` é aceito: o próprio doc precisa explicar como preenchê-lo (isso não é conferido
-  mecanicamente).
+  mecanicamente);
+- o `AGENTS.md` da raiz tem no máximo 60 linhas (limite do enunciado, mesma conta do `wc -l`):
+  `G13 AGENTS.md mais de 60 linhas (61)`.
 
-**Exemplo de violação:** `harness/violacoes/G13-doc-de-agente-mente/` planta um `web/AGENTS.md` novo
-que cita `web/src/store/` e `npm run lint`. O kit só sabe criar arquivos novos (ele pula a violação
-se o arquivo já existe), por isso o exemplo usa um doc de subpasta, que G13 também confere. Para ver
-G13 no `AGENTS.md` da raiz, acrescente à mão uma linha como ``Rode `npm run migrate`.``, rode
-`npm run gates -- --only G13` e desfaça com `git checkout AGENTS.md`.
+**Por que o contexto.** A versão anterior aceitava o caminho se existisse a partir da pasta do doc, da
+raiz, de `api/src/` **ou** de `web/src/`. Depois de `api/src/utils/` ser apagado, o `AGENTS.md`
+continuou listando `utils/` no item de `api/src/` e o G13 passou, porque achou `web/src/utils/`
+(incidente 11). Agora cada caminho tem uma base só. Pela mesma regra, o item de camadas do `AGENTS.md`
+passou a escrever `api/src/http/`, `api/src/services/` e `api/src/repositories/` por inteiro (antes,
+`http/` solto só passava por causa das bases alternativas). O limite de 60 linhas veio do incidente 12:
+um agente deixou o arquivo com 61 linhas e nenhum gate acusou.
+
+**Exemplos de violação:**
+
+- `harness/violacoes/G13-doc-de-agente-mente/` planta um `web/AGENTS.md` novo que cita `web/src/store/` e
+  `npm run lint`;
+- `harness/violacoes/G13-b-pasta-curta-fora-do-contexto/` planta um `api/AGENTS.md` com o item
+  `` `src/`: ..., `utils/` ``: `api/src/utils/` não existe (o G13 antigo passava por causa de `web/src/utils/`);
+- `harness/violacoes/G13-c-caminho-curto-sem-base/` planta um `web/CLAUDE.md` que cita `domain/errors.ts`
+  sem pasta-base: não existe em `web/` nem na raiz (o G13 antigo achava `api/src/domain/errors.ts`).
+
+O kit só sabe criar arquivos novos (ele pula a violação se o arquivo já existe), por isso os exemplos
+usam docs de subpasta, que G13 também confere. Os casos que exigem editar o `AGENTS.md` da raiz se
+testam à mão, com `git status` limpo, e se desfazem com `git checkout AGENTS.md`:
+
+```bash
+printf '\n%.0s' $(seq 5) >> AGENTS.md && npm run gates -- --only G13; git checkout AGENTS.md   # mais de 60 linhas
+echo 'Rode `npm run migrate`.' >> AGENTS.md && npm run gates -- --only G13; git checkout AGENTS.md
+```
 
 ## Linha de base vermelha e os kits
 

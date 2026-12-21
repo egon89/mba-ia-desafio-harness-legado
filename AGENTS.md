@@ -47,9 +47,9 @@ Responda em português. Arquivo em reconstrução junto com o harness; o que est
 - Nunca suprima erro: nada de `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`,
   nem `any` para "destravar".
 - Nunca mate processo por porta (`kill -9`): pode ser de outra cópia.
-- Camadas-alvo: `http/` não importa `@prisma/client` nem `repositories/`; `services/` não importa
-  `express`, `multer` nem `http/` (nem só tipo); `process.env` só em `api/src/config/`,
-  `import.meta.env` só em `web/src/config/`; `openai` só em `api/src/integrations/`;
+- Camadas-alvo: `api/src/http/` não importa `@prisma/client` nem `api/src/repositories/`;
+  `api/src/services/` não importa `express`, `multer` nem `api/src/http/` (nem só tipo); `process.env`
+  só em `api/src/config/`, `import.meta.env` só em `web/src/config/`; `openai` só em `api/src/integrations/`;
   `web/` não importa nada de `api/`; sem import circular; sem arquivo, export ou dependência sem uso.
 - Regras próprias: endereço fixo (`localhost`, porta, pasta sob /tmp) só em `api/src/config/` e
   `web/src/config/` (G11); `new PrismaClient` só em `api/src/repositories/prisma.ts` (G12);
