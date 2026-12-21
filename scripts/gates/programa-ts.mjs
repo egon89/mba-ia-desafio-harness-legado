@@ -6,8 +6,12 @@
 //    O `skipLibCheck: true` do tsconfig existe para não checar os `.d.ts` de node_modules, mas também
 //    pulava `web/src/global.d.ts` e afins. Aqui o programa é montado com `skipLibCheck: false` e os
 //    diagnósticos são pedidos só para os nossos `.d.ts`: os de node_modules nunca são checados;
-// 3. sanidade do tsconfig: `strict: true`, nenhuma opção do `strict` desligada, sem `noCheck`.
+// 3. os configs de ferramenta no topo da pasta (`web/vite.config.ts`, `api/vitest.config.mts`...),
+//    que nenhum tsconfig inclui: checados com as opções da pasta, em módulo NodeNext e sem `types`
+//    globais (são executados pelo Node, não pelo navegador nem pelo build da API);
+// 4. sanidade do tsconfig: `strict: true`, nenhuma opção do `strict` desligada, sem `noCheck`.
 // Uso: node scripts/gates/programa-ts.mjs <raiz> <pasta>  → JSON { violacoes, falhas }.
+import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 import { listarArquivos } from './varredor.mjs'
@@ -57,6 +61,20 @@ export function conferirPrograma(root, pasta) {
         arquivo: r,
         detalhe: `${line + 1}:${character + 1} TS${d.code} ${ts.flattenDiagnosticMessageText(d.messageText, ' ')} (.d.ts nosso, checado com skipLibCheck: false)`,
       })
+    }
+  }
+
+  const configs = fs.readdirSync(path.join(root, pasta)).filter((n) => /\.config\.(ts|mts|cts)$/.test(n)).map((n) => path.join(root, pasta, n))
+  if (configs.length) {
+    const progConfigs = ts.createProgram({
+      rootNames: configs,
+      options: { ...o, types: [], module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, noEmit: true },
+    })
+    for (const d of ts.getPreEmitDiagnostics(progConfigs)) {
+      const r = d.file ? rel(d.file.fileName) : alvo
+      if (d.file && (r.split('/').includes('node_modules') || !r.startsWith(`${pasta}/`))) continue
+      const pos = d.file ? d.file.getLineAndCharacterOfPosition(d.start ?? 0) : { line: 0, character: 0 }
+      violacoes.push({ regra: 'G1', arquivo: r, detalhe: `${pos.line + 1}:${pos.character + 1} TS${d.code} ${ts.flattenDiagnosticMessageText(d.messageText, ' ')} (config de ferramenta)` })
     }
   }
   return { violacoes, falhas }
