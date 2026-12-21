@@ -7,7 +7,8 @@
   "scripts": {
     "up": "node scripts/ambiente.mjs up",
     "down": "node scripts/ambiente.mjs down",
-    "status": "node scripts/ambiente.mjs status"
+    "status": "node scripts/ambiente.mjs status",
+    "gates": "node scripts/gates.mjs"
   },
   "devDependencies": {
     "dependency-cruiser": "^18.9.1",
