@@ -1,0 +1,3 @@
+# Cliente da API
+
+- Gere os tipos com `npx tsx scripts/gerar-tipos.ts`.

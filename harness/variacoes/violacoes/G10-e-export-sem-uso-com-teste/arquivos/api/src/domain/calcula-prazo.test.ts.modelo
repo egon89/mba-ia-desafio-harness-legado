@@ -1,0 +1,6 @@
+import { expect, it } from 'vitest'
+import { prazoEmDias } from './calcula-prazo'
+
+it('arredonda para cima', () => {
+  expect(prazoEmDias(25)).toBe(2)
+})

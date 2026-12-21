@@ -1,0 +1,1 @@
+export const horaLocal: number = new Date().toISOString()

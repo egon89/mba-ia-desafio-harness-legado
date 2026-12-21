@@ -1,0 +1,1 @@
+export type Requisicao = import('express').Request

@@ -1,0 +1,3 @@
+import { y } from './tri-y'
+
+export const x = (): number => y() + 1

@@ -1,0 +1,3 @@
+import * as P from '@prisma/client'
+
+export const cliente = new P.PrismaClient()

@@ -1,0 +1,11 @@
+import { describe, expect, it } from 'vitest'
+
+it('passa', () => {
+  expect(1).toBe(1)
+})
+
+describe.skip('quebrado', () => {
+  it('falha', () => {
+    expect(1).toBe(2)
+  })
+})

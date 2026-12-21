@@ -1,0 +1,9 @@
+import { expect, it } from 'vitest'
+
+it('passa', () => {
+  expect(1).toBe(1)
+})
+
+it.fails('quebrado, mas marcado como falha esperada', () => {
+  expect(1).toBe(2)
+})

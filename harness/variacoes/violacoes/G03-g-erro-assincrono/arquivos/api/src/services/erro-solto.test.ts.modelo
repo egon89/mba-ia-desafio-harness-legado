@@ -1,0 +1,8 @@
+import { expect, it } from 'vitest'
+
+it('lança fora do teste', () => {
+  setTimeout(() => {
+    throw new Error('erro não capturado')
+  }, 0)
+  expect(1).toBe(1)
+})

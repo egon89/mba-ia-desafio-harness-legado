@@ -27,12 +27,12 @@ Responda em português. Arquivo em reconstrução junto com o harness; o que est
 - `npm run gates`: G1 a G13 sem parar na primeira falha; termina com `G<n> <arquivo>` por violação
   (código ≠ 0 se houver). Só algumas: `npm run gates -- --only G1,G2`. Detalhe: `docs/gates.md`.
 - O hook `.githooks/pre-commit` roda todos os gates e bloqueia o commit (sem `--no-verify`); exige
-  que tudo o que mudou em `api/` e `web/` esteja no commit.
+  que tudo o que os gates leem (`api/`, `web/`, configs, este arquivo) esteja no commit.
 - Testar os próprios gates (exige `git status` limpo): `bash kit-gates/verificar.sh . "npm run gates"`
-  (G1 a G10) e `bash harness/verificar.sh . "npm run gates"` (regras próprias, `harness/violacoes/`).
-  Mexeu em `eslint.config.mjs`, `.dependency-cruiser.cjs`, `knip.json` ou `scripts/gates/`? Rode os dois.
-  Os kits exigem a linha de base verde: enquanto o legado não for corrigido, terminam com
-  "a linha de base falhou, então o resultado não vale" mesmo com todas as violações `barrada`.
+  (G1 a G10), `bash harness/verificar.sh . "npm run gates"` (regras próprias, `harness/violacoes/`) e
+  `bash harness/variacoes/verificar.sh . "npm run gates"` (outras formas de G1 a G13, `harness/variacoes/`).
+  Mexeu em `eslint.config.mjs`, `.dependency-cruiser.cjs`, `knip.json` ou `scripts/gates/`? Rode os três:
+  cada um só vale com a linha de base verde e termina com todas as violações `barrada`.
 
 ## Contrato que não pode mudar
 
@@ -47,12 +47,12 @@ Responda em português. Arquivo em reconstrução junto com o harness; o que est
 - Nunca suprima erro: nada de `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`,
   nem `any` para "destravar".
 - Nunca mate processo por porta (`kill -9`): pode ser de outra cópia.
-- Camadas-alvo: `http/` não importa `@prisma/client` nem `repositories/`; `services/` não importa
-  `express`, `multer` nem `http/` (nem só tipo); `process.env` só em `api/src/config/`,
-  `import.meta.env` só em `web/src/config/`; `openai` só em `api/src/integrations/`;
+- Camadas-alvo: `api/src/http/` não importa `@prisma/client` nem `api/src/repositories/`;
+  `api/src/services/` não importa `express`, `multer` nem `api/src/http/` (nem só tipo); `process.env`
+  só em `api/src/config/`, `import.meta.env` só em `web/src/config/`; `openai` só em `api/src/integrations/`;
   `web/` não importa nada de `api/`; sem import circular; sem arquivo, export ou dependência sem uso.
 - Regras próprias: endereço fixo (`localhost`, porta, pasta sob /tmp) só em `api/src/config/` e
-  `web/src/config/` (G11); `new PrismaClient` só em `api/src/repositories/prisma.ts` (G12);
+  `web/src/config/` (G11); `PrismaClient` como valor só em `api/src/repositories/prisma.ts` (G12);
   doc de agente só cita caminho e comando que existem (G13).
 
 ## Onde está o detalhe

@@ -1,0 +1,3 @@
+import process from 'process'
+
+export const intervalo = process.env.INTERVALO

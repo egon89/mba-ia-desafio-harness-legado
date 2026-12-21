@@ -1,0 +1,1 @@
+export const destino = { host: 'api', porta: 4000 }

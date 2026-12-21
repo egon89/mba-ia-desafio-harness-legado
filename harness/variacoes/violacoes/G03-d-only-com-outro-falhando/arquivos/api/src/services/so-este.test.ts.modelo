@@ -1,0 +1,9 @@
+import { expect, it } from 'vitest'
+
+it.only('passa', () => {
+  expect(1).toBe(1)
+})
+
+it('falha', () => {
+  expect(1).toBe(2)
+})

@@ -1,0 +1,6 @@
+import { expect, it } from 'vitest'
+import { usado } from './etiqueta-publica'
+
+it('usa só um export', () => {
+  expect(usado).toBe(1)
+})

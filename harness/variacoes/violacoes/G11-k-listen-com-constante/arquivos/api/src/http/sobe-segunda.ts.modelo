@@ -1,0 +1,7 @@
+import type { Express } from 'express'
+
+const segunda = 4001
+
+export function subirSegunda(app: Express) {
+  return app.listen(segunda)
+}

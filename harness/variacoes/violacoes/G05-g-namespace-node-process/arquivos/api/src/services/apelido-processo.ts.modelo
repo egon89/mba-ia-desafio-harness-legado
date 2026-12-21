@@ -1,0 +1,3 @@
+import * as proc from 'node:process'
+
+export const modo = proc.env.MODO

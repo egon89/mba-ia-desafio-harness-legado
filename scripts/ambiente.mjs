@@ -12,6 +12,7 @@ import { dbName, id, logsDir, project, readState, root, stateDir, uploadsDir, wr
 import { readEnv, writeEnv } from './lib/envfile.mjs'
 import { pickPort } from './lib/portas.mjs'
 import { isOurs, startService, stopService } from './lib/processos.mjs'
+import { travar } from './lib/trava.mjs'
 
 const BASE = { api: 4000, web: 5173, pg: 5432 }
 const SERVICES = ['api', 'worker', 'web']
@@ -19,6 +20,17 @@ const setupLog = path.join(logsDir, 'up.log')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 class Falha extends Error {}
+// Um serviço não subiu porque a porta escolhida foi ocupada por outro processo entre a escolha e o bind.
+class PortaOcupada extends Falha {
+  constructor(servico, porta) {
+    super(`porta ${porta} de ${servico} ocupada por outro processo`)
+    this.servico = servico
+    this.porta = porta
+  }
+}
+const TENTATIVAS = 5
+// Mensagens de porta ocupada: Node (EADDRINUSE), Vite com --strictPort, Docker ao publicar a porta.
+const OCUPADA = /EADDRINUSE|address already in use|is already in use|port is already allocated/i
 
 function step(msg) {
   console.log(`→ ${msg}`)
@@ -97,14 +109,15 @@ async function stopAll(state) {
   writeState(state)
 }
 
-async function resolvePorts(state) {
+// `excluded`: portas que já falharam nesta subida por estarem ocupadas (não tente de novo).
+async function resolvePorts(state, excluded = new Set()) {
   const saved = state.ports ?? {}
   // Se o Postgres desta cópia já está no ar, fica na porta em que está.
   const published = capture('sh', [path.join(root, 'scripts/db.sh'), 'port'], dbEnv())
   const running = Number(published?.split(':').pop()) || 0
-  const pg = running || (await pickPort(BASE.pg, saved.pg))
-  const api = await pickPort(BASE.api, saved.api, new Set([pg]))
-  const web = await pickPort(BASE.web, saved.web, new Set([pg, api]))
+  const pg = running || (await pickPort(BASE.pg, saved.pg, new Set(excluded)))
+  const api = await pickPort(BASE.api, saved.api, new Set([...excluded, pg]))
+  const web = await pickPort(BASE.web, saved.web, new Set([...excluded, pg, api]))
   return { pg, api, web }
 }
 
@@ -137,10 +150,13 @@ function writeEnvFiles(ports) {
   return { apiEnv, webEnv }
 }
 
-async function waitFor(what, check, { timeoutMs = 90_000, proc } = {}) {
+// `porta`: se o log do serviço acusar porta ocupada, desiste na hora com PortaOcupada (o `tsx watch`
+// da API não termina quando o app morre, então esperar o processo sair não basta).
+async function waitFor(what, check, { timeoutMs = 90_000, proc, porta } = {}) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (await check().catch(() => false)) return
+    if (porta && OCUPADA.test(tail(proc.logFile, 200))) throw new PortaOcupada(proc.name, porta)
     if (proc && !isOurs(proc)) break
     await sleep(500)
   }
@@ -148,25 +164,20 @@ async function waitFor(what, check, { timeoutMs = 90_000, proc } = {}) {
   throw new Falha(`${what} não ficou pronto.${log}\nPara limpar o que subiu: npm run down`)
 }
 
-async function up() {
-  fs.mkdirSync(logsDir, { recursive: true })
-  fs.mkdirSync(uploadsDir, { recursive: true })
-  fs.writeFileSync(setupLog, '')
-  const state = { ...readState(), id, root, project }
-
-  step('conferindo Node e Docker')
-  checkPrereqs()
-  enableHooks()
-  installDeps(state)
-  await stopAll(state)
-
-  const ports = await resolvePorts(state)
+// Uma tentativa: escolhe portas, grava os .env, sobe o banco e os serviços e espera responderem.
+async function subirServicos(state, excluded) {
+  const ports = await resolvePorts(state, excluded)
   state.ports = ports
   writeState(state)
   const { apiEnv, webEnv } = writeEnvFiles(ports)
 
   step(`Postgres da cópia (projeto ${project}, porta ${ports.pg})`)
-  dbSh('up', { BALCAO_PG_PORT: String(ports.pg), BALCAO_PG_DB: dbName })
+  try {
+    dbSh('up', { BALCAO_PG_PORT: String(ports.pg), BALCAO_PG_DB: dbName })
+  } catch (err) {
+    if (err instanceof Falha && OCUPADA.test(tail(setupLog, 15))) throw new PortaOcupada('Postgres', ports.pg)
+    throw err
+  }
   step('prisma generate, migrate deploy e seed')
   dbSh('prepare', { DATABASE_URL: apiEnv.DATABASE_URL })
 
@@ -197,7 +208,7 @@ async function up() {
       // Confere que quem respondeu é a API desta cópia (e não outra na mesma porta).
       return res.ok && tail(state.procs.api.logFile, 200).includes(`localhost:${ports.api}`)
     },
-    { proc: state.procs.api },
+    { proc: state.procs.api, porta: ports.api },
   )
   await waitFor(
     'O front',
@@ -206,8 +217,44 @@ async function up() {
       const res = await fetch(`${u.web}/src/config/env.ts`)
       return res.ok && (await res.text()).includes(`"VITE_API_URL": "${u.api}"`)
     },
-    { proc: state.procs.web },
+    { proc: state.procs.web, porta: ports.web },
   )
+}
+
+async function up() {
+  fs.mkdirSync(logsDir, { recursive: true })
+  fs.mkdirSync(uploadsDir, { recursive: true })
+  fs.writeFileSync(setupLog, '')
+  const state = { ...readState(), id, root, project }
+
+  step('conferindo Node e Docker')
+  checkPrereqs()
+  enableHooks()
+  installDeps(state)
+  await stopAll(state)
+
+  // Da escolha das portas até API e front responderem, nenhuma outra cópia escolhe portas
+  // (scripts/lib/trava.mjs). Se mesmo assim uma porta for ocupada (programa de fora, cópia com
+  // harness antigo), escolhe outra e tenta de novo, até TENTATIVAS vezes.
+  const trava = await travar(`${root} (pid ${process.pid})`).catch((err) => {
+    throw new Falha(err.message)
+  })
+  try {
+    const excluded = new Set()
+    for (let tentativa = 1; ; tentativa++) {
+      try {
+        await subirServicos(state, excluded)
+        break
+      } catch (err) {
+        if (!(err instanceof PortaOcupada) || tentativa >= TENTATIVAS) throw err
+        step(`${err.message}; escolhendo outra porta (tentativa ${tentativa + 1} de ${TENTATIVAS})`)
+        excluded.add(err.porta)
+        await stopAll(state)
+      }
+    }
+  } finally {
+    await trava.soltar()
+  }
   await sleep(1500)
   if (!isOurs(state.procs.worker)) {
     throw new Falha(`O worker parou.\n--- fim de ${state.procs.worker.logFile} ---\n${tail(state.procs.worker.logFile)}`)

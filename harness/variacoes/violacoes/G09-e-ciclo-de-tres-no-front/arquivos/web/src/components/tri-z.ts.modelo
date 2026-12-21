@@ -1,0 +1,3 @@
+import { x } from './tri-x'
+
+export const z = (): number => x() + 1

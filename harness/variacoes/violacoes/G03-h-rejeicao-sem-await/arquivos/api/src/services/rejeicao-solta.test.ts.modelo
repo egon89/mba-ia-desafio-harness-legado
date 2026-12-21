@@ -1,0 +1,6 @@
+import { expect, it } from 'vitest'
+
+it('rejeita sem await', () => {
+  void Promise.reject(new Error('rejeição não tratada'))
+  expect(1).toBe(1)
+})

@@ -1,0 +1,5 @@
+function protocolo(n: number): string {
+  return `#${n}`
+}
+
+export const exemplo = protocolo('42')

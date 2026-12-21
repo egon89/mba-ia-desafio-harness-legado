@@ -1,0 +1,5 @@
+import { PrismaClient } from '@prisma/client'
+
+class BancoProprio extends PrismaClient {}
+
+export const banco = new BancoProprio()

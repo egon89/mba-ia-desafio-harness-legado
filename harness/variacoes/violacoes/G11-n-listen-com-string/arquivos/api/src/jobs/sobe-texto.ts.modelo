@@ -1,0 +1,5 @@
+import type { Express } from 'express'
+
+export function subir(app: Express) {
+  return app.listen(Number('4001'))
+}

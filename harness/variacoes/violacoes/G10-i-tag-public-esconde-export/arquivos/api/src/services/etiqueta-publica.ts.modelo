@@ -1,0 +1,4 @@
+export const usado = 1
+
+/** @public */
+export const sobraPublica = 2

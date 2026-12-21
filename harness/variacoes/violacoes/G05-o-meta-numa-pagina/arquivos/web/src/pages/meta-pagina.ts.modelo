@@ -1,0 +1,1 @@
+export const titulo = import.meta.env.VITE_TITULO
