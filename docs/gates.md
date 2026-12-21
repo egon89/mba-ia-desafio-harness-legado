@@ -164,6 +164,14 @@ se o arquivo já existe), por isso o exemplo usa um doc de subpasta, que G13 tam
 G13 no `AGENTS.md` da raiz, acrescente à mão uma linha como ``Rode `npm run migrate`.``, rode
 `npm run gates -- --only G13` e desfaça com `git checkout AGENTS.md`.
 
+## Linha de base vermelha e os kits
+
+`kit-gates/verificar.sh` e `harness/verificar.sh` primeiro rodam os gates no repositório limpo (a
+linha de base) e só depois plantam cada violação. Enquanto o código legado não estiver corrigido
+(etapa 4), a linha de base tem violações e os kits terminam com "a linha de base falhou, entao o
+resultado nao vale", mesmo que todas as violações apareçam como `barrada`. Nesse período, o que
+importa é cada violação plantada sair `barrada`; o "resultado vale" só aparece com a base verde.
+
 ## Como aplicar os exemplos das regras próprias
 
 Os exemplos ficam em `harness/violacoes/`, no mesmo formato do `kit-gates/` (`manifesto` com

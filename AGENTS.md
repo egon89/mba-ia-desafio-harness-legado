@@ -30,6 +30,8 @@ foi conferido e vale.
 - Testar os próprios gates (exige `git status` limpo): `bash kit-gates/verificar.sh . "npm run gates"`
   (G1 a G10) e `bash harness/verificar.sh . "npm run gates"` (regras próprias, `harness/violacoes/`).
   Mexeu em `eslint.config.mjs`, `.dependency-cruiser.cjs`, `knip.json` ou `scripts/gates/`? Rode os dois.
+  Os kits exigem a linha de base verde: enquanto o legado não for corrigido, terminam com
+  "a linha de base falhou, então o resultado não vale" mesmo com todas as violações `barrada`.
 
 ## Contrato que não pode mudar
 
