@@ -1,0 +1,5 @@
+const caixa = { m: import.meta }
+
+export function CaixaMeta() {
+  return <span>{String(caixa.m.env.VITE_API_URL)}</span>
+}

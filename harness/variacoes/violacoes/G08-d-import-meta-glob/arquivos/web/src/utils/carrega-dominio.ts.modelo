@@ -1,0 +1,1 @@
+export const modulos = import.meta.glob('../../../api/src/domain/*.ts')

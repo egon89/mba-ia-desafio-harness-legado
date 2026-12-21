@@ -96,17 +96,45 @@ function ehRequireDe(n, modulos) {
   )
 }
 
-// Texto do módulo importado: import/export ... from 'x', import('x'), require('x'), import x = require('x'), typeof import('x').
-function especificador(n) {
-  if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier) return textoLiteral(n.moduleSpecifier)
-  if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference)) return textoLiteral(n.moduleReference.expression)
-  if (ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument)) return textoLiteral(n.argument.literal)
-  if (ts.isCallExpression(n) && n.arguments.length >= 1 &&
-    (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === 'require'))) {
-    return textoLiteral(n.arguments[0])
+const ehImportMetaLiteral = (n) =>
+  n && ts.isMetaProperty(n) && n.keywordToken === ts.SyntaxKind.ImportKeyword && n.name.text === 'meta'
+
+// Textos de módulo/caminho que um nó cita: import/export ... from 'x', import('x'), require('x'),
+// import x = require('x'), typeof import('x'), e as formas do Vite/ESM que também carregam arquivo:
+// import.meta.glob('x' | ['x', '!y']), import.meta.resolve('x'), new URL('x', import.meta.url).
+export function especificadores(n) {
+  if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier) return [textoLiteral(n.moduleSpecifier)].filter(Boolean)
+  if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference)) return [textoLiteral(n.moduleReference.expression)].filter(Boolean)
+  if (ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument)) return [textoLiteral(n.argument.literal)].filter(Boolean)
+  if (ts.isCallExpression(n) && n.arguments.length >= 1) {
+    const f = desembrulhar(n.expression)
+    if (f.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(f) && f.text === 'require')) return [textoLiteral(n.arguments[0])].filter(Boolean)
+    if (ts.isPropertyAccessExpression(f) && ehImportMetaLiteral(desembrulhar(f.expression)) && /^(glob|globEager|resolve)$/.test(f.name.text)) {
+      const a = desembrulhar(n.arguments[0])
+      const lista = ts.isArrayLiteralExpression(a) ? a.elements.map((e) => textoLiteral(desembrulhar(e))) : [textoLiteral(a)]
+      return lista.filter(Boolean).map((t) => t.replace(/^!/, ''))
+    }
   }
-  return undefined
+  if (ts.isNewExpression(n) && n.arguments?.length >= 2) {
+    const f = desembrulhar(n.expression)
+    const base = desembrulhar(n.arguments[1])
+    if (ts.isIdentifier(f) && f.text === 'URL' && ts.isPropertyAccessExpression(base) && base.name.text === 'url' &&
+      ehImportMetaLiteral(desembrulhar(base.expression))) {
+      return [textoLiteral(desembrulhar(n.arguments[0]))].filter(Boolean)
+    }
+  }
+  return []
 }
+
+// Comentário que esconde export sem uso do knip (G10): o knip nunca reporta export marcado com
+// `@public`, `@beta` ou `@alias` (fixo no código dele, sem opção para desligar), e `@internal` muda o
+// resultado com `--production`. Em api/src e web/src essas tags são proibidas em qualquer comentário.
+const TAG_QUE_ESCONDE_EXPORT = /(^|[\s*{])@(public|beta|alias|internal)\b/
+// Modificadores de teste que escondem falha (G3): `.only` (com outro teste falhando), `.skip`,
+// `.skipIf`, `.runIf`, `.todo` e `.fails` (que passa quando o teste falha).
+const MODIFICADOR_DE_TESTE = new Set(['only', 'skip', 'skipIf', 'runIf', 'todo', 'fails'])
+const FUNCOES_DE_TESTE = new Set(['it', 'test', 'describe', 'suite', 'bench'])
+const REPOSITORIOS = 'api/src/repositories'
 
 export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
   const achados = []
@@ -145,30 +173,77 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
     return ts.isIdentifier(n) && metas.has(n.text)
   }
 
+  // Identificador que é USO (valor) de um dos `nomes`: não é nome de declaração, de membro nem de tipo.
+  const ehUsoDoNome = (n, nomes) => {
+    if (!ts.isIdentifier(n) || !nomes.has(n.text)) return false
+    const p = n.parent
+    if (!p || ts.isQualifiedName(p) || ts.isTypeQueryNode(p) || ts.isTypeReferenceNode(p)) return false
+    if (ts.isShorthandPropertyAssignment(p)) return true
+    if (ts.isExportSpecifier(p)) return !p.parent?.parent?.moduleSpecifier
+    if (ts.isPropertyAccessExpression(p)) return p.expression === n
+    if (p.name === n || p.propertyName === n) return false
+    return true
+  }
   // Nó que vale o objeto `process` em uso de valor: identificador `process` (ou apelido) que não é
   // nome de declaração, de membro ou de tipo; `globalThis.process`; `require('process')`.
   const ehReferenciaAProcess = (n) => {
-    if (ts.isIdentifier(n)) {
-      if (!procs.has(n.text)) return false
-      const p = n.parent
-      if (!p || ts.isQualifiedName(p) || ts.isTypeQueryNode(p) || ts.isTypeReferenceNode(p)) return false
-      if (ts.isShorthandPropertyAssignment(p)) return true
-      if (ts.isExportSpecifier(p)) return !p.parent?.parent?.moduleSpecifier
-      if (ts.isPropertyAccessExpression(p)) return p.expression === n
-      if (p.name === n || p.propertyName === n) return false
-      return true
-    }
+    if (ts.isIdentifier(n)) return ehUsoDoNome(n, procs)
     if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
       const alvo = desembrulhar(n.expression)
       return nomeDoMembro(n) === 'process' && ts.isIdentifier(alvo) && GLOBAIS.has(alvo.text)
     }
     return ts.isCallExpression(n) && ehRequireDe(n, MODULOS_PROCESS)
   }
+  // Nó que vale `import.meta` em uso de valor: o próprio `import.meta` ou um apelido local dele.
+  const ehReferenciaAImportMeta = (n) => ehImportMetaLiteral(n) || (ts.isIdentifier(n) && ehUsoDoNome(n, metas))
+
+  // Mesma regra para `process` e `import.meta`: `ref` só pode ser usado para ler um membro permitido,
+  // em `typeof`, ou num apelido local (cujos usos são conferidos do mesmo jeito). Qualquer outro uso
+  // é G5: como valor (argumento, spread, propriedade, retorno, array), acesso dinâmico, membro
+  // proibido, resto ou chave dinâmica na desestruturação, apelido exportado.
+  const conferirUsoComoValor = (n, nome, proibido) => {
+    let t = n
+    while (t.parent && ehEmbrulho(t.parent) && t.parent.expression === t) t = t.parent
+    const p = t.parent
+    if ((ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === t) {
+      const membro = nomeDoMembro(p)
+      if (membro === undefined) achar('G5', p, `acesso dinâmico a ${nome} (${textoDoNo(p)})`)
+      else if (membro !== 'env' && proibido(membro)) achar('G5', p, `${nome}.${membro} não é permitido fora de config/`)
+    } else if (ts.isTypeOfExpression(p)) {
+      // typeof process === 'undefined'
+    } else if (ts.isVariableDeclaration(p) && p.initializer === t && ts.isIdentifier(p.name)) {
+      const declaracao = p.parent?.parent
+      if (declaracao && ts.isVariableStatement(declaracao) && declaracao.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) {
+        achar('G5', p, `apelido de ${nome} exportado (${textoDoNo(p)})`)
+      }
+    } else if (ts.isVariableDeclaration(p) && p.initializer === t && ts.isObjectBindingPattern(p.name)) {
+      for (const e of p.name.elements) {
+        const chave = e.propertyName ? (ts.isIdentifier(e.propertyName) ? e.propertyName.text : textoLiteral(e.propertyName)) : ts.isIdentifier(e.name) ? e.name.text : undefined
+        if (e.dotDotDotToken) achar('G5', e, `resto de ${nome} desestruturado (${textoDoNo(e)})`)
+        else if (chave === undefined) achar('G5', e, `chave dinâmica desestruturada de ${nome} (${textoDoNo(e)})`)
+        else if (chave !== 'env' && proibido(chave)) achar('G5', e, `${nome}.${chave} não é permitido fora de config/`)
+      }
+    } else {
+      achar('G5', t, `${nome} usado como valor (${textoDoNo(p).replace(/\s+/g, ' ').slice(0, 60)})`)
+    }
+  }
+
+  const nomesDoVitest = new Set()
+  const deRepositorios = new Set()
+  const apontaParaRepositorios = (spec) => {
+    if (!spec || !spec.startsWith('.')) return false
+    const destino = path.posix.normalize(path.posix.join(path.posix.dirname(arquivo), spec))
+    return destino === REPOSITORIOS || destino.startsWith(`${REPOSITORIOS}/`)
+  }
 
   const coletar = (n) => {
     if (ts.isImportDeclaration(n) && n.importClause) {
       const modulo = textoLiteral(n.moduleSpecifier)
       const c = n.importClause
+      const locais = [c.name, c.namedBindings && ts.isNamespaceImport(c.namedBindings) ? c.namedBindings.name : undefined,
+        ...(c.namedBindings && ts.isNamedImports(c.namedBindings) ? c.namedBindings.elements.map((e) => e.name) : [])].filter(Boolean)
+      if (modulo === 'vitest') for (const l of locais) nomesDoVitest.add(l.text)
+      if (apontaParaRepositorios(modulo)) for (const l of locais) deRepositorios.add(l.text)
       if (MODULOS_PROCESS.has(modulo)) {
         if (c.name) procs.add(c.name.text)
         if (c.namedBindings && ts.isNamespaceImport(c.namedBindings)) procs.add(c.namedBindings.name.text)
@@ -286,32 +361,38 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
 
     // G5: formas indiretas. `process` (ou apelido) usado como valor: `Reflect.get(process, 'env')`,
     // `Object.entries(process)`, `{ ...process }`, `f(process)`, `process[nome]`, membro fora da lista.
-    if (!naConfig && ehReferenciaAProcess(n)) {
-      let t = n
-      while (t.parent && ehEmbrulho(t.parent) && t.parent.expression === t) t = t.parent
-      const p = t.parent
-      if ((ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === t) {
-        const membro = nomeDoMembro(p)
-        if (membro === undefined) achar('G5', p, `acesso dinâmico a process (${textoDoNo(p)})`)
-        else if (membro !== 'env' && !MEMBROS_SEGUROS.has(membro)) achar('G5', p, `process.${membro} não está na lista de membros permitidos`)
-      } else if (ts.isTypeOfExpression(p)) {
-        // typeof process === 'undefined'
-      } else if (ts.isVariableDeclaration(p) && p.initializer === t && ts.isIdentifier(p.name)) {
-        // apelido (const p = process): os usos de `p` neste arquivo são conferidos como os de
-        // `process`; exportado, o apelido escaparia da conferência.
-        const declaracao = p.parent?.parent
-        if (declaracao && ts.isVariableStatement(declaracao) && declaracao.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) {
-          achar('G5', p, `apelido de process exportado (${textoDoNo(p)})`)
-        }
-      } else if (ts.isVariableDeclaration(p) && p.initializer === t && ts.isObjectBindingPattern(p.name)) {
-        for (const e of p.name.elements) {
-          const chave = e.propertyName ? (ts.isIdentifier(e.propertyName) ? e.propertyName.text : textoLiteral(e.propertyName)) : ts.isIdentifier(e.name) ? e.name.text : undefined
-          if (e.dotDotDotToken) achar('G5', e, `resto de process desestruturado (${textoDoNo(e)})`)
-          else if (chave === undefined) achar('G5', e, `chave dinâmica desestruturada de process (${textoDoNo(e)})`)
-          else if (chave !== 'env' && !MEMBROS_SEGUROS.has(chave)) achar('G5', e, `process.${chave} não está na lista de membros permitidos`)
-        }
-      } else {
-        achar('G5', t, `process usado como valor (${textoDoNo(p).replace(/\s+/g, ' ').slice(0, 60)})`)
+    if (!naConfig && ehReferenciaAProcess(n)) conferirUsoComoValor(n, 'process', (m) => !MEMBROS_SEGUROS.has(m))
+    // G5: `import.meta` como valor (`ler(import.meta)`, `{ m: import.meta }`, `{ ...import.meta }`).
+    // Membros como `url`, `glob`, `hot`, `resolve`, `dirname` continuam permitidos.
+    if (!naConfig && ehReferenciaAImportMeta(n)) conferirUsoComoValor(n, 'import.meta', () => false)
+    // G5: import() dinâmico de process (`await import('node:process')`, `.then(m => m.default.env)`):
+    // o módulo chega como valor que o varredor não segue, então o próprio import() é proibido.
+    if (!naConfig && ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      MODULOS_PROCESS.has(textoLiteral(n.arguments[0]))) {
+      achar('G5', n, `import() dinâmico de process (${textoDoNo(n)})`)
+    }
+
+    // G3: modificador de teste que esconde falha (`it.only`, `describe.skip`, `it.fails`...), em api/src.
+    if (naApi && (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) && MODIFICADOR_DE_TESTE.has(nomeDoMembro(n))) {
+      let raiz = n.expression
+      while (raiz && (ts.isPropertyAccessExpression(raiz) || ts.isElementAccessExpression(raiz) || ts.isCallExpression(raiz) || ehEmbrulho(raiz))) raiz = raiz.expression
+      if (raiz && ts.isIdentifier(raiz) && (FUNCOES_DE_TESTE.has(raiz.text) || nomesDoVitest.has(raiz.text))) {
+        achar('G3', n, `modificador de teste que esconde falha (${textoDoNo(n)})`)
+      }
+    }
+
+    // G4: reexport de api/src/repositories/ fora de repositories/ (ponte para http/ chegar ao repositório
+    // por um arquivo intermediário): `export { x } from '../repositories/y'`, `export * from`,
+    // `export type { X } from`, e `export { x }`/`export default x` de um nome importado de lá.
+    if (naApi && !arquivo.startsWith(`${REPOSITORIOS}/`)) {
+      if (ts.isExportDeclaration(n) && n.moduleSpecifier && apontaParaRepositorios(textoLiteral(n.moduleSpecifier))) {
+        achar('G4', n, `reexporta ${textoLiteral(n.moduleSpecifier)} (repositories/ só é exportado pelos próprios arquivos)`)
+      }
+      if (ts.isExportSpecifier(n) && !n.parent?.parent?.moduleSpecifier && deRepositorios.has((n.propertyName ?? n.name).text)) {
+        achar('G4', n, `reexporta ${(n.propertyName ?? n.name).text}, importado de repositories/`)
+      }
+      if (ts.isExportAssignment(n) && ts.isIdentifier(desembrulhar(n.expression)) && deRepositorios.has(desembrulhar(n.expression).text)) {
+        achar('G4', n, `reexporta ${desembrulhar(n.expression).text}, importado de repositories/`)
       }
     }
 
@@ -375,8 +456,8 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
     // G8 (reforço do dependency-cruiser, vale mesmo quando o import não resolve):
     // qualquer especificador relativo em web/ (src e configs) que aponte para dentro de api/.
     if (emWeb) {
-      const spec = especificador(n)
-      if (spec && spec.startsWith('.')) {
+      for (const spec of especificadores(n)) {
+        if (!spec.startsWith('.')) continue
         const destino = path.posix.normalize(path.posix.join(path.posix.dirname(arquivo), spec))
         if (destino === 'api' || destino.startsWith('api/')) achar('G8', n, `importa ${spec} (aponta para ${destino})`)
       }
@@ -400,6 +481,24 @@ export function varrerArquivo(arquivo, codigo, { soG8 = false } = {}) {
     ts.forEachChild(n, visitar)
   }
   visitar(sf)
+
+  // G10: tags de JSDoc que escondem export sem uso do knip, em qualquer comentário.
+  if (!soG8) {
+    const vistos = new Set()
+    const comentarios = (n) => {
+      for (const c of ts.getLeadingCommentRanges(codigo, n.pos) ?? []) {
+        if (vistos.has(c.pos)) continue
+        vistos.add(c.pos)
+        const texto = codigo.slice(c.pos, c.end)
+        const m = texto.match(TAG_QUE_ESCONDE_EXPORT)
+        if (m) {
+          achados.push({ regra: 'G10', arquivo, linha: sf.getLineAndCharacterOfPosition(c.pos).line + 1, detalhe: `tag @${m[2]} em comentário (faz o knip ignorar export sem uso)` })
+        }
+      }
+      for (const filho of n.getChildren(sf)) comentarios(filho)
+    }
+    comentarios(sf)
+  }
   return achados
 }
 

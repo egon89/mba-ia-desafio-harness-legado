@@ -1,0 +1,5 @@
+function ler(meta: { env: Record<string, string> }) {
+  return meta.env.VITE_API_URL
+}
+
+export const url = ler(import.meta)

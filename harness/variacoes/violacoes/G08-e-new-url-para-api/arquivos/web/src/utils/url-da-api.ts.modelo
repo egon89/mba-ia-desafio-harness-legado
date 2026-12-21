@@ -1,0 +1,1 @@
+export const arquivoDaApi = new URL('../../../api/src/domain/errors.ts', import.meta.url)

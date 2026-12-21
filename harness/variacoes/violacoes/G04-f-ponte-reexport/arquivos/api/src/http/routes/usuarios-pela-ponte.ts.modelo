@@ -1,0 +1,3 @@
+import { userRepository } from '../../domain/ponte-usuarios'
+
+export const buscarUsuario = (id: string) => userRepository.findById(id)
