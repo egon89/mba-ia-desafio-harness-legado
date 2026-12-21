@@ -193,7 +193,19 @@ export function varrerArquivo(arquivo, codigo) {
     [/\b[a-z][a-z0-9+.-]*:\/\/[^\s/'"`]+:\d{2,5}\b/i, 'URL com porta'],
     [/(^|[^\w.-])\/(var\/)?tmp(\/|$)/, '/tmp'],
   ]
-  const ehNomeDePorta = (t) => /port/i.test(t)
+  // Nome de porta: `port`/`PORT`, ou terminado em `Port`/`_PORT`/`_port` (`apiPort`, `DB_PORT`).
+  // Não casa `maxReportRows`, `tempoPorTicket`, `suporte`, `transporte`, `exportar`...
+  const ehNomeDePorta = (t) => /^(port|PORT)$|[a-z0-9]Port$|_(PORT|port)$/.test(t ?? '')
+  // Último nome de uma expressão: `PORT` → 'PORT'; `process.env.API_PORT` → 'API_PORT'; `cfg['port']` → 'port'.
+  const ultimoNome = (n) => {
+    n = desembrulhar(n)
+    if (!n) return undefined
+    if (ts.isIdentifier(n) || ts.isPrivateIdentifier(n)) return n.text
+    if (ts.isStringLiteralLike(n) || ts.isNumericLiteral(n)) return n.text
+    if (ts.isComputedPropertyName(n)) return ultimoNome(n.expression)
+    if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) return nomeDoMembro(n)
+    return undefined
+  }
   const textoDoNo = (n) => (n ? n.getText(sf) : '')
 
   const visitar = (n) => {
@@ -247,10 +259,10 @@ export function varrerArquivo(arquivo, codigo) {
           const f = desembrulhar(pai.expression)
           suspeito = ts.isPropertyAccessExpression(f) && f.name.text === 'listen'
         } else if ((ts.isPropertyAssignment(pai) || ts.isVariableDeclaration(pai)) && pai.initializer === n) {
-          suspeito = ehNomeDePorta(textoDoNo(pai.name))
+          suspeito = ehNomeDePorta(ultimoNome(pai.name))
         } else if (ts.isBinaryExpression(pai) && pai.right === n &&
           [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(pai.operatorToken.kind)) {
-          suspeito = ehNomeDePorta(textoDoNo(pai.left))
+          suspeito = ehNomeDePorta(ultimoNome(pai.left))
         }
         if (suspeito) achar('G11', n, `porta fixa ${n.text}`)
       }

@@ -77,6 +77,11 @@ etapa 2 levou tudo isso para `api/src/config/server.ts` e `web/src/config/env.ts
 (1024–65535) passado a `.listen()`, atribuído a algo chamado `port`/`PORT` ou usado como padrão em
 `PORT || 4000`.
 
+**Quando um nome é "de porta".** Só `port`, `PORT` ou nomes terminados em `Port`, `_PORT` ou `_port`
+(`apiPort`, `DB_PORT`, `process.env.API_PORT ?? 4000`, a chave `port` de um objeto). Antes qualquer nome
+que contivesse "port" contava, e `maxReportRows = 5000` ou `tempoPorTicket = 2000` (e `suporte`,
+`transporte`, `exportLimit`...) viravam G11 falso. Número em `.listen(n)` conta sempre.
+
 **Exemplos de violação:** `harness/violacoes/G11-a-url-fixa-na-api/`, `G11-b-pasta-tmp-no-worker/`,
 `G11-c-api-fixa-no-front/`.
 
