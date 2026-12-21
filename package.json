@@ -1,0 +1,12 @@
+{
+  "name": "balcao",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "up": "node scripts/ambiente.mjs up",
+    "down": "node scripts/ambiente.mjs down",
+    "status": "node scripts/ambiente.mjs status"
+  }
+}
