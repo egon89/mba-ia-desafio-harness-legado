@@ -53,6 +53,22 @@ ferramenta quebrada nunca conta como "passou".
 - Mexeu em qualquer configuração de gate? Rode `bash kit-gates/verificar.sh . "npm run gates"` e
   `bash harness/verificar.sh . "npm run gates"` de novo.
 
+### Exports sem uso em arquivos de entrada (G10)
+
+`knip.json` liga `includeEntryExports`: um `export` sem uso em `api/src/main.ts`,
+`api/src/jobs/triage-worker.ts`, `api/prisma/seed.ts` ou `web/src/main.tsx` também é G10 (por
+padrão o knip supõe que tudo que uma entrada exporta é usado por alguém de fora).
+
+- No `web/`, o plugin `vite` do knip fica desligado: ele faz o `index.html` importar `src/main.tsx`
+  como import "opaco", e isso marcava todo export de `main.tsx` como usado. Sem ele, `src/main.tsx` e
+  `vite.config.ts` são entradas declaradas à mão (o import de `@vitejs/plugin-react` no
+  `vite.config.ts` continua contando como uso da dependência; `vite` conta pelos scripts).
+- Exceção única: `ignoreIssues` ignora exports só em `web/vite.config.ts`, cujo `export default` é
+  exigido pelo Vite. Nada em `api/src` ou `web/src` é ignorado.
+- Testes (`*.test.ts`) e configs do vitest são entradas criadas pelo plugin do vitest, e o knip não
+  analisa os exports delas; um `export` num teste não vira G10.
+- Na linha de base, ligar a opção não mudou nenhuma linha de G10 (15 antes, 15 depois).
+
 ### Formas reconhecidas pelo varredor (G5)
 
 `process.env.X`, `process['env']`, `process?.env`, `const { env } = process`, `const p = process; p.env`,
