@@ -27,7 +27,7 @@ Responda em português. Arquivo em reconstrução junto com o harness; o que est
 - `npm run gates`: G1 a G13 sem parar na primeira falha; termina com `G<n> <arquivo>` por violação
   (código ≠ 0 se houver). Só algumas: `npm run gates -- --only G1,G2`. Detalhe: `docs/gates.md`.
 - O hook `.githooks/pre-commit` roda todos os gates e bloqueia o commit (sem `--no-verify`); exige
-  que tudo o que mudou em `api/` e `web/` esteja no commit.
+  que tudo o que os gates leem (`api/`, `web/`, configs, este arquivo) esteja no commit.
 - Testar os próprios gates (exige `git status` limpo): `bash kit-gates/verificar.sh . "npm run gates"`
   (G1 a G10) e `bash harness/verificar.sh . "npm run gates"` (regras próprias, `harness/violacoes/`).
   Mexeu em `eslint.config.mjs`, `.dependency-cruiser.cjs`, `knip.json` ou `scripts/gates/`? Rode os dois.

@@ -28,10 +28,18 @@ numa worktree roda nos arquivos dela) e bloqueia o commit se qualquer um falhar.
 Sem as dependências das ferramentas, bloqueia pedindo `npm run up`, nunca passa em silêncio.
 
 **Árvore de trabalho × índice.** Os gates leem a árvore de trabalho, não o que está no índice. Para o
-resultado valer para o commit, o hook recusa quando há arquivo de `api/` ou `web/` modificado e não
-adicionado, ou novo e não adicionado (mensagem com a lista). Adicione tudo ou guarde o resto com
-`git stash -u --keep-index` antes de commitar. Mudanças fora de `api/` e `web/` (docs, configurações
-de gate) não entram nessa recusa: cuidado ao commitar só parte delas.
+resultado valer para o commit, o hook recusa quando há, modificado e não adicionado ou novo e não
+adicionado, qualquer arquivo que muda o resultado dos gates (mensagem com a lista):
+
+- `api/` e `web/` (código, `package.json`, `tsconfig.json`, docs de agente de subpasta);
+- configurações e código dos gates: `eslint.config.mjs`, `.dependency-cruiser.cjs`, `knip.json`,
+  `scripts/gates.mjs`, `scripts/gates/`;
+- `package.json` e `package-lock.json` da raiz (versões das ferramentas);
+- `AGENTS.md` e `CLAUDE.md` da raiz (o G13 lê) e o próprio `.githooks/`.
+
+Adicione tudo ou guarde o resto com `git stash -u --keep-index` antes de commitar. Mudanças em outros
+arquivos (`docs/`, `harness/`, `scripts/ambiente.mjs`, `README.md`) não mudam o resultado dos gates e
+podem ficar fora do commit.
 
 ## Regras e ferramentas
 

@@ -6,8 +6,9 @@
 # e também G3 (testes unitários), G4-G9 (camadas, env, openai, web->api, ciclos), G10 (sem uso),
 # G11-G13 (regras próprias). Detalhes: docs/gates.md.
 # Ativado por `git config core.hooksPath .githooks` (feito pelo `npm run up` e pelo `prepare`).
-# Os gates leem a árvore de trabalho; por isso o hook recusa o commit se houver mudança em api/
-# ou web/ fora do commit (não adicionada ou arquivo novo não adicionado).
+# Os gates leem a árvore de trabalho; por isso o hook recusa o commit se houver mudança fora do
+# commit (não adicionada ou arquivo novo não adicionado) em algo que os gates leem: api/, web/,
+# configurações e código dos gates, package.json/lock da raiz, AGENTS.md/CLAUDE.md, .githooks/.
 
 REGRAS="G1,G2,G3,G4,G5,G6,G7,G8,G9,G10,G11,G12,G13"
 
@@ -38,11 +39,17 @@ if [ -n "$faltando" ]; then
 Rode \`npm run up\` (ou \`npm ci\` na raiz, em api/ e em web/) e commite de novo."
 fi
 
-# 2. Os gates leem a árvore de trabalho: nada em api/ ou web/ pode ficar fora do commit.
-fora=$( { git diff --name-only -- api web; git ls-files --others --exclude-standard -- api web; } | sort -u)
+# 2. Os gates leem a árvore de trabalho: nada que muda o resultado deles pode ficar fora do commit
+#    (modificado e não adicionado, ou novo e não adicionado). Isso vale para o código (api/, web/),
+#    as configurações e o código dos gates, os docs que o G13 lê e o próprio hook.
+LIDOS_PELOS_GATES="api web eslint.config.mjs .dependency-cruiser.cjs knip.json scripts/gates.mjs scripts/gates
+package.json package-lock.json AGENTS.md CLAUDE.md .githooks"
+# shellcheck disable=SC2086
+fora=$( { git diff --name-only -- $LIDOS_PELOS_GATES; git ls-files --others --exclude-standard -- $LIDOS_PELOS_GATES; } | sort -u)
 if [ -n "$fora" ]; then
-  echo "pre-commit: arquivos de api/ ou web/ modificados ou novos que NÃO estão no commit:" >&2
+  echo "pre-commit: arquivos lidos pelos gates modificados ou novos que NÃO estão no commit:" >&2
   echo "$fora" | sed 's/^/  /' >&2
+  echo "(lidos pelos gates: $(echo $LIDOS_PELOS_GATES))" >&2
   falhar "Os gates rodam sobre a árvore de trabalho, então o resultado não valeria para o commit.
 Adicione-os (git add) ou guarde-os (git stash -u --keep-index) e commite de novo."
 fi
