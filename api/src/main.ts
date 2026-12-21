@@ -1,8 +1,9 @@
-import { app } from './http/app'
+import { createApp } from './http/app'
+import { buildAppServices } from './composition'
 import { serverConfig } from './config/server'
 
-const port = serverConfig.port
+const app = createApp(buildAppServices(), { webOrigin: serverConfig.webOrigin })
 
-app.listen(port, () => {
-  console.log(`API rodando em http://localhost:${port}`)
+app.listen(serverConfig.port, () => {
+  console.log(`API rodando em ${serverConfig.publicUrl}`)
 })
