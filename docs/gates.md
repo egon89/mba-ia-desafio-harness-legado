@@ -1,0 +1,129 @@
+# Gates do Balcão
+
+`npm run gates` (`scripts/gates.mjs`) roda todas as verificações abaixo em paralelo, **nunca para na
+primeira falha**, mostra o detalhe de cada ferramenta (arquivo, linha, motivo) e termina com a lista
+final, uma violação por linha:
+
+```
+G4 api/src/http/routes/stats.ts
+G10 api/package.json lodash        ← dependência sem uso: arquivo + nome da dependência
+G13 AGENTS.md npm run migrate      ← doc que mente: arquivo + trecho citado
+```
+
+Sai com código 0 só se a lista estiver vazia. Se uma ferramenta não roda (crash, configuração
+inválida, dependências não instaladas), a linha vira `G<n> <alvo> FALHA-AO-RODAR` e o comando falha:
+ferramenta quebrada nunca conta como "passou".
+
+- `npm run gates -- --only G1,G2` roda só as regras pedidas (o hook de pre-commit usa isso).
+- Dependências das ferramentas: `devDependencies` do `package.json` da raiz, instaladas pelo
+  `npm run up` com `npm ci`. G1 usa o `typescript` da raiz com o `tsconfig.json` de cada pasta;
+  G3 usa o `vitest` de `api/`.
+
+## Regras e ferramentas
+
+| Regra | O que barra | Ferramenta (configuração) | Como a linha `G<n> <arquivo>` é gerada |
+|---|---|---|---|
+| G1 | Erro de tipo em `api/` e `web/` | `tsc --noEmit -p <raiz>/api/tsconfig.json` e `-p <raiz>/web/tsconfig.json` (caminho absoluto, para cada um usar os próprios `types`, como `vite/client`) | Linhas `arquivo(l,c): error TSxxxx` da saída do `tsc` |
+| G2 | Lint com erro **ou aviso** em `api/` e `web/`: variável/import sem uso, `any` explícito, `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck`, comentário `eslint-disable` | ESLint flat + typescript-eslint (`eslint.config.mjs`), `--max-warnings=0`, `noInlineConfig` | `filePath` de cada mensagem do `--format json` |
+| G3 | Teste unitário falhando (ou que não compila) em `api/src/**/*.test.ts` | vitest de `api/` (`api/vitest.config.mts`) | Arquivos com `status != passed` no `--reporter=json` |
+| G4 | `api/src/http/` importando `@prisma/client` ou `api/src/repositories/` | dependency-cruiser (`.dependency-cruiser.cjs`) | `from` de cada violação; o nome da regra começa pelo ID |
+| G5 | `process.env` fora de `api/src/config/`; `import.meta.env` fora de `web/src/config/` | varredor próprio na AST do TypeScript (`scripts/gates/varredor.mjs`) | Arquivo do nó que acessa `env` |
+| G6 | `api/src/services/` importando `express`, `multer` (e os tipos deles: `@types/express`, `express-serve-static-core`) ou `api/src/http/`, inclusive só tipo | dependency-cruiser com `tsPreCompilationDeps: true` + varredor (tipo global `Express.Multer.File` sem import, `import('express')` como tipo) | `from` da violação / arquivo do nó |
+| G7 | `openai` (ou `openai/...`) importado fora de `api/src/integrations/` | dependency-cruiser | `from` da violação |
+| G8 | `web/` importando arquivo de `api/`, inclusive só tipo | dependency-cruiser + varredor (todo import relativo de `web/src` que aponta para `api/`, mesmo sem resolver) | `from` da violação / arquivo do nó |
+| G9 | Import circular em `api/src/` ou `web/src/` (ciclos só de tipo contam) | dependency-cruiser `circular: true` | Uma linha para cada arquivo do ciclo |
+| G10 | Arquivo sem uso, export sem uso (inclusive tipo), dependência declarada sem uso em `api/` e `web/` | knip (`knip.json`, workspaces `api` e `web`, `--no-gitignore`) | `files` → arquivo; `exports/types` → arquivo; `dependencies/devDependencies` → `package.json` + nome |
+| G11 | Endereço fixo fora de `api/src/config/` e `web/src/config/` | varredor próprio (AST) | Arquivo do literal |
+| G12 | `new PrismaClient` fora de `api/src/repositories/prisma.ts` | varredor próprio (AST) | Arquivo do `new` |
+| G13 | `AGENTS.md`/`CLAUDE.md` (raiz, `api/**`, `web/**`) citando caminho ou comando inexistente | `scripts/gates/agents-md.mjs` | Doc + trecho citado |
+
+### O que nenhuma configuração pode fazer
+
+- Nenhum `ignores`/`exclude`/`includeOnly` cobre `api/src` ou `web/src`. As únicas exceções são as que
+  definem a regra: `api/src/config/` e `web/src/config/` em G5 e G11, `api/src/repositories/prisma.ts`
+  em G12. O ESLint ignora só `node_modules/`, `api/dist/` e `web/dist/`.
+- Extensões cobertas em `api/src` e `web/src`: `.ts`, `.tsx`, `.mts`, `.cts` (e `.js`, `.jsx`, `.mjs`,
+  `.cjs` no lint, no knip e no varredor).
+- **Armadilha do dependency-cruiser:** `exclude: node_modules` ou `includeOnly: '^api/src'` descartam as
+  arestas para os pacotes e desligam G4/G6/G7 sem nenhum aviso (os gates continuam verdes). Use só
+  `doNotFollow` (o pacote entra no grafo como folha). Pacote não instalado aparece pelo nome
+  (`openai`), por isso os padrões aceitam o nome puro e o caminho em `node_modules/`.
+- **Sem `tsPreCompilationDeps: true`**, o dependency-cruiser analisa o JavaScript já compilado, em
+  que `import type` some: G6 e G8 deixam de ver os imports só de tipo.
+- Mexeu em qualquer configuração de gate? Rode `bash kit-gates/verificar.sh . "npm run gates"` e
+  `bash harness/verificar.sh . "npm run gates"` de novo.
+
+### Formas reconhecidas pelo varredor (G5)
+
+`process.env.X`, `process['env']`, `process?.env`, `const { env } = process`, `const p = process; p.env`,
+`import { env } from 'node:process'`, `import process from 'process'` / `import * as p from 'node:process'`
+seguido de `.env`, `require('process').env`, `globalThis.process.env` (e `global`/`window`/`self`),
+`import.meta.env`, `import.meta['env']`, `const { env } = import.meta`. Comentários não contam.
+
+## Regras próprias (o que descobrimos no Balcão)
+
+### G11: nenhum endereço fixo fora de `config/`
+
+**Motivação.** A pista "o Balcão acha que é a única cópia no mundo" era literal: o CORS fixo em
+`http://localhost:5173` (`api/src/http/app.ts`), a porta `4000` na API, `http://localhost:4000` como
+fallback em três arquivos do front e, o pior, os anexos em `/tmp/balcao/uploads` em
+`attachment-service.ts`: duas cópias gravavam e serviam anexos da mesma pasta, sem nenhum erro. A
+etapa 2 levou tudo isso para `api/src/config/server.ts` e `web/src/config/env.ts`, alimentados pelo
+`npm run up`; G11 impede que um agente volte a escrever endereço no meio do código.
+
+**O que conta como endereço fixo** (em string, template ou texto JSX, nunca em comentário):
+`localhost`, `127.x.x.x`, `0.0.0.0`, `[::1]`, qualquer `esquema://host:porta` (em template,
+`http://${host}:4000` também conta), caminhos `/tmp/...` e `/var/tmp/...`, e número de porta
+(1024–65535) passado a `.listen()`, atribuído a algo chamado `port`/`PORT` ou usado como padrão em
+`PORT || 4000`.
+
+**Exemplos de violação:** `harness/violacoes/G11-a-url-fixa-na-api/`, `G11-b-pasta-tmp-no-worker/`,
+`G11-c-api-fixa-no-front/`.
+
+### G12: `new PrismaClient` só em `api/src/repositories/prisma.ts`
+
+**Motivação.** O worker de triagem criava um segundo `PrismaClient` (`api/src/jobs/triage-worker.ts`),
+com a própria leitura de `DATABASE_URL`, fora da camada de repositórios: dois pools de conexão, duas
+configurações de banco que podem divergir entre cópias, e um caminho para o banco que G4 não enxerga
+(G4 só olha `http/`). Um único cliente em `repositories/prisma.ts` mantém o banco atrás dos
+repositórios. Pega também apelidos (`import { PrismaClient as C }`, `new P.PrismaClient()`) e
+subclasses (`class Banco extends PrismaClient`).
+
+**Exemplo de violação:** `harness/violacoes/G12-prisma-client-fora-do-repositorio/`.
+
+### G13: documentação para agentes não cita caminho nem comando inexistente
+
+**Motivação.** O `CLAUDE.md` original mandava rodar `npm run migrate` (não existe), citava
+`api/src/controllers/` e `api/tests/` (não existem) e proibia testes em `src/` (o padrão real é
+`api/src/**/*.test.ts`): cada agente que o lia começava errado. G13 confere mecanicamente cada trecho
+entre crases, cada link e cada `@arquivo` do `AGENTS.md`/`CLAUDE.md` da raiz e de qualquer subpasta de
+`api/` e `web/`:
+
+- caminho (tem `/` ou extensão conhecida): existe a partir da pasta do doc, da raiz, de `api/src/` ou de
+  `web/src/`, ou é gerado e está no `.gitignore` (ex.: `api/.env`, `.run/logs/`); `{a,b}` exige cada
+  alternativa; `*`/`**` exige que case com algum arquivo;
+- comando (`npm run x`, `npm test`, `npm ci`, `cd pasta`, `node|bash|sh arquivo`, encadeados com `&&`),
+  rodado na pasta do doc: o script existe no `package.json` da pasta em que roda, a pasta e o arquivo
+  existem;
+- placeholder `<...>` é aceito: o próprio doc precisa explicar como preenchê-lo (isso não é conferido
+  mecanicamente).
+
+**Exemplo de violação:** `harness/violacoes/G13-doc-de-agente-mente/` planta um `web/AGENTS.md` novo
+que cita `web/src/store/` e `npm run lint`. O kit só sabe criar arquivos novos (ele pula a violação
+se o arquivo já existe), por isso o exemplo usa um doc de subpasta, que G13 também confere. Para ver
+G13 no `AGENTS.md` da raiz, acrescente à mão uma linha como ``Rode `npm run migrate`.``, rode
+`npm run gates -- --only G13` e desfaça com `git checkout AGENTS.md`.
+
+## Como aplicar os exemplos das regras próprias
+
+Os exemplos ficam em `harness/violacoes/`, no mesmo formato do `kit-gates/` (`manifesto` com
+`regra=`/`cita=` e arquivos `.modelo` em `arquivos/<caminho no repositório>`); `harness/verificar.sh` é
+um link para `kit-gates/verificar.sh`, que lê a pasta `violacoes/` ao lado de si. Com `git status`
+limpo:
+
+```bash
+bash harness/verificar.sh . "npm run gates"        # todos os exemplos G11–G13
+bash harness/verificar.sh . "npm run gates" G12    # só uma regra
+```
+
+Cada exemplo é plantado, os gates rodam, o kit confere a linha `G<n> <arquivo>` e desfaz tudo.
