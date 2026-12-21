@@ -2,14 +2,13 @@
 
 Balcão: central de chamados. `api/` (Express + Prisma + Postgres) com o worker de triagem
 (`api/src/jobs/triage-worker.ts`), `web/` (React + Vite), `blackbox/` (suíte caixa-preta da API).
-Responda em português. Este arquivo está sendo reconstruído junto com o harness; o que está aqui
-foi conferido e vale.
+Responda em português. Arquivo em reconstrução junto com o harness; o que está aqui foi conferido.
 
 ## Estrutura real
 
 - `api/src/`: `main.ts`, `composition.ts` (monta os serviços), `config/`, `domain/` (erros de
   negócio em `domain/errors.ts`), `http/` (app, rotas, middlewares, `http/errors.ts` traduz para
-  HTTP), `services/`, `repositories/`, `integrations/` (IA real e fake), `jobs/`.
+  HTTP), `services/`, `repositories/`, `integrations/ai-client.ts` (IA real e fake), `jobs/`.
 - Testes unitários ao lado do código: `api/src/**/*.test.ts` (sem banco, `cd api && npm test`).
 - `api/test/integration/`: testes que exigem banco (fora de qualquer critério).
 - `web/src/`: `main.tsx`, `config/`, `domain/`, `api/`, `pages/`, `components/`, `utils/`.
@@ -25,9 +24,10 @@ foi conferido e vale.
 
 ## Gates (rode antes de dizer que terminou)
 
-- `npm run gates`: roda G1 a G13 sem parar na primeira falha e termina com uma linha
-  `G<n> <arquivo>` por violação (código ≠ 0 se houver alguma). Só algumas regras:
-  `npm run gates -- --only G1,G2`. Regras, ferramentas e motivação: `docs/gates.md`.
+- `npm run gates`: G1 a G13 sem parar na primeira falha; termina com `G<n> <arquivo>` por violação
+  (código ≠ 0 se houver). Só algumas: `npm run gates -- --only G1,G2`. Detalhe: `docs/gates.md`.
+- O hook `.githooks/pre-commit` roda todos os gates e bloqueia o commit (sem `--no-verify`); exige
+  que tudo o que mudou em `api/` e `web/` esteja no commit.
 - Testar os próprios gates (exige `git status` limpo): `bash kit-gates/verificar.sh . "npm run gates"`
   (G1 a G10) e `bash harness/verificar.sh . "npm run gates"` (regras próprias, `harness/violacoes/`).
   Mexeu em `eslint.config.mjs`, `.dependency-cruiser.cjs`, `knip.json` ou `scripts/gates/`? Rode os dois.

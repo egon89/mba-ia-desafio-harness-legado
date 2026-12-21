@@ -1,0 +1,55 @@
+#!/bin/sh
+# Hook de pre-commit do Balcão: roda TODOS os gates (npm run gates, G1 a G13) e bloqueia o commit
+# se qualquer um falhar. Inclui, explicitamente:
+#   G1  tipo  (tsc --noEmit em api/ e web/)
+#   G2  lint  (ESLint com --max-warnings=0: variável sem uso, any, supressões)
+# e também G3 (testes unitários), G4-G9 (camadas, env, openai, web->api, ciclos), G10 (sem uso),
+# G11-G13 (regras próprias). Detalhes: docs/gates.md.
+# Ativado por `git config core.hooksPath .githooks` (feito pelo `npm run up` e pelo `prepare`).
+# Os gates leem a árvore de trabalho; por isso o hook recusa o commit se houver mudança em api/
+# ou web/ fora do commit (não adicionada ou arquivo novo não adicionado).
+
+REGRAS="G1,G2,G3,G4,G5,G6,G7,G8,G9,G10,G11,G12,G13"
+
+# Raiz da cópia em que o commit está sendo feito (clone ou worktree).
+raiz=$(git rev-parse --show-toplevel) || exit 1
+cd "$raiz" || exit 1
+
+falhar() {
+  echo "" >&2
+  echo "pre-commit: COMMIT BLOQUEADO. $1" >&2
+  echo "Não suprima o erro (eslint-disable, @ts-ignore, @ts-expect-error, @ts-nocheck, any)" >&2
+  echo "nem use --no-verify: corrija a causa e commite de novo." >&2
+  exit 1
+}
+
+# 1. Dependências das ferramentas dos gates instaladas?
+faltando=""
+for f in node_modules/typescript/bin/tsc node_modules/eslint/bin/eslint.js \
+         node_modules/dependency-cruiser/bin/dependency-cruiser.mjs node_modules/knip/bin/knip.js \
+         api/node_modules web/node_modules; do
+  [ -e "$f" ] || faltando="$faltando $f"
+done
+if ! command -v node >/dev/null 2>&1; then
+  falhar "Node não encontrado no PATH (é preciso Node 22 ou superior)."
+fi
+if [ -n "$faltando" ]; then
+  falhar "Dependências dos gates não instaladas em $raiz (faltam:$faltando).
+Rode \`npm run up\` (ou \`npm ci\` na raiz, em api/ e em web/) e commite de novo."
+fi
+
+# 2. Os gates leem a árvore de trabalho: nada em api/ ou web/ pode ficar fora do commit.
+fora=$( { git diff --name-only -- api web; git ls-files --others --exclude-standard -- api web; } | sort -u)
+if [ -n "$fora" ]; then
+  echo "pre-commit: arquivos de api/ ou web/ modificados ou novos que NÃO estão no commit:" >&2
+  echo "$fora" | sed 's/^/  /' >&2
+  falhar "Os gates rodam sobre a árvore de trabalho, então o resultado não valeria para o commit.
+Adicione-os (git add) ou guarde-os (git stash -u --keep-index) e commite de novo."
+fi
+
+# 3. Todos os gates, sem parar na primeira falha.
+echo "pre-commit: rodando os gates $REGRAS (tipo G1 e lint G2 incluídos) em $raiz"
+if ! node "$raiz/scripts/gates.mjs" --only "$REGRAS"; then
+  falhar "Algum gate falhou (veja a lista G<n> <arquivo> acima; tipo = G1, lint = G2)."
+fi
+echo "pre-commit: gates verdes."
