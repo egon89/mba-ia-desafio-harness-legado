@@ -1,0 +1,7 @@
+export function prazoEmDias(horas: number): number {
+  return Math.ceil(horas / 24)
+}
+
+export function prazoEmSemanas(horas: number): number {
+  return Math.ceil(horas / 168)
+}

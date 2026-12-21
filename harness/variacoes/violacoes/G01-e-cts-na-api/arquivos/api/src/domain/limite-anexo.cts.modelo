@@ -1,0 +1,1 @@
+export const limiteAnexoMb: number = '10'

@@ -1,0 +1,3 @@
+import type { prisma } from '../../repositories/prisma'
+
+export type Banco = typeof prisma

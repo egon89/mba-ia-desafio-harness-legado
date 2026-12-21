@@ -29,10 +29,10 @@ Responda em português. Arquivo em reconstrução junto com o harness; o que est
 - O hook `.githooks/pre-commit` roda todos os gates e bloqueia o commit (sem `--no-verify`); exige
   que tudo o que os gates leem (`api/`, `web/`, configs, este arquivo) esteja no commit.
 - Testar os próprios gates (exige `git status` limpo): `bash kit-gates/verificar.sh . "npm run gates"`
-  (G1 a G10) e `bash harness/verificar.sh . "npm run gates"` (regras próprias, `harness/violacoes/`).
-  Mexeu em `eslint.config.mjs`, `.dependency-cruiser.cjs`, `knip.json` ou `scripts/gates/`? Rode os dois.
-  Os kits exigem a linha de base verde: enquanto o legado não for corrigido, terminam com
-  "a linha de base falhou, então o resultado não vale" mesmo com todas as violações `barrada`.
+  (G1 a G10), `bash harness/verificar.sh . "npm run gates"` (regras próprias, `harness/violacoes/`) e
+  `bash harness/variacoes/verificar.sh . "npm run gates"` (outras formas de G1 a G13, `harness/variacoes/`).
+  Mexeu em `eslint.config.mjs`, `.dependency-cruiser.cjs`, `knip.json` ou `scripts/gates/`? Rode os três:
+  cada um só vale com a linha de base verde e termina com todas as violações `barrada`.
 
 ## Contrato que não pode mudar
 

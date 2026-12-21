@@ -1,0 +1,3 @@
+const host = 'api'
+
+export const url = `http://${host}:4000/chamados`

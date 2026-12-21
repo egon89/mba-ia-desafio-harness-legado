@@ -1,0 +1,4 @@
+export function portaDaApi(valor?: number): number {
+  const apiPort = valor || 4000
+  return apiPort
+}

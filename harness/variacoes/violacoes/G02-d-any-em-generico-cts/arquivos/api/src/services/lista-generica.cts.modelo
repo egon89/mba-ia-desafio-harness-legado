@@ -1,0 +1,1 @@
+export const tamanho = (itens: Array<any>): number => itens.length

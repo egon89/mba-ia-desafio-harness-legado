@@ -1,0 +1,1 @@
+export const LinkAjuda = () => <a href="http://localhost:5173/ajuda">ajuda</a>

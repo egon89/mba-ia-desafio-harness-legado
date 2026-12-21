@@ -1,0 +1,3 @@
+import { requireAuth } from '../../http/middlewares/auth'
+
+export const exigir = requireAuth

@@ -1,0 +1,1 @@
+export const converter = (v: unknown): number => (v as any).total

@@ -1,0 +1,3 @@
+const { env: e } = import.meta
+
+export const versao = e.VITE_VERSAO

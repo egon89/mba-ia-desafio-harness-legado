@@ -243,3 +243,38 @@ bash harness/verificar.sh . "npm run gates" G12    # só uma regra
 ```
 
 Cada exemplo é plantado, os gates rodam, o kit confere a linha `G<n> <arquivo>` e desfaz tudo.
+
+## Variações próprias (`harness/variacoes/`)
+
+O avaliador testa os gates com outras formas do mesmo erro, não com as do `kit-gates/`. A pasta
+`harness/variacoes/` guarda 65 violações escritas por nós, no mesmo formato do kit (`violacoes/<caso>/`
+com `manifesto` e arquivos `.modelo`), cada uma com um nome de arquivo novo dentro das pastas que já
+existem. `harness/variacoes/verificar.sh` é um link para `kit-gates/verificar.sh`. Com `git status` limpo:
+
+```bash
+bash harness/variacoes/verificar.sh . "npm run gates"       # todas (≈2 a 3 min)
+bash harness/variacoes/verificar.sh . "npm run gates" G6    # só uma regra
+```
+
+Sai com código 0 só se a linha de base passar e todas saírem `barrada`. O que cobre:
+
+| Regra | Formas |
+|---|---|
+| G1 | retorno JSX num componente tipado `number` (`.tsx`), `.mts` no front, `.cts` na API, argumento do tipo errado |
+| G2 | `Array<any>` em `.cts`, `eslint-disable-next-line`, `/* eslint-disable */` em `.tsx`, `@ts-ignore`, `@ts-nocheck`, `as any`, `any` numa pasta `api/src/services/dist/` |
+| G3 | teste falhando em `api/src/http/`, teste que não compila |
+| G4 | `Prisma` (valor) num middleware, `import type { Prisma }` numa rota, `import type` do `repositories/prisma` |
+| G5 | `process['env']`, `const { env } = process`, `import { env } from 'node:process'`, `import process from 'process'`, `import * as proc from 'node:process'`, `globalThis.process.env`, apelido local, `require('process').env`, `process?.env`, `Reflect.get(process, 'env')`, `import.meta['env']` (`.tsx`), `const { env: e } = import.meta`, `import.meta.env` numa página |
+| G6 | `import { type Request }`, `export type { x } from '../http/errors'`, `export type {} from '../http/errors'`, `typeof import('express')`, `import('express').Request`, `express-serve-static-core`, `multer` (valor), `import type {} from '@types/express'`, `Express.Multer.File` global sem import, `http/` importado de uma subpasta de `services/` |
+| G7 | `openai` em `api/src/http/`, subcaminho `openai/resources/...`, `import type` no `jobs/`, `openai` no front |
+| G8 | `import type` de uma subpasta de `components/`, `import { type X }` num `.tsx` |
+| G9 | ciclo de 2 em `domain/`, ciclo só de tipo, ciclo de 3 arquivos no front |
+| G10 | componente `.tsx` sem uso, export sem uso num arquivo testado, tipo exportado sem uso, dependência sem uso em `web/package.json`, arquivo sem uso numa pasta `dist/` |
+| G11 | `127.0.0.1` com porta, `/var/tmp/...`, porta em template literal, `localhost` em texto JSX, `.listen(4010)`, chave `port:`, `const apiPort = valor \|\| 4000` |
+| G12 | `import { PrismaClient as Cliente }`, `new P.PrismaClient()`, subclasse de `PrismaClient` dentro de `repositories/` |
+| G13 | `@docs/arquitetura.md` num `api/CLAUDE.md`, `cd ../../blackbox && npm run e2e` num `web/src/AGENTS.md` |
+
+A primeira rodada achou uma lacuna real no G11 (`const apiPort = valor || 4000` passava), corrigida no
+varredor. Para acrescentar uma variação: crie `harness/variacoes/violacoes/<Gn-letra-nome>/manifesto`
+(`regra=`, `cita=` com o caminho que deve aparecer na linha `G<n> <arquivo>`, e `dependencia=<pasta> <pacote>
+<versão>` se for dependência) e os arquivos em `arquivos/<caminho no repositório>.modelo`.

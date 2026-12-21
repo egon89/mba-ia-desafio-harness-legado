@@ -1,0 +1,3 @@
+# Front
+
+- Testes de ponta a ponta: `cd ../../blackbox && npm run e2e`.

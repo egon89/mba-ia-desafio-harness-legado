@@ -1,0 +1,1 @@
+export const chaveIa = globalThis.process.env.CHAVE_IA

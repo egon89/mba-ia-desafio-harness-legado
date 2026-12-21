@@ -1,0 +1,3 @@
+import { PrismaClient as Cliente } from '@prisma/client'
+
+export const cliente = new Cliente()

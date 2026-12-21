@@ -1,0 +1,5 @@
+import { expect, test } from 'vitest'
+
+test('rótulo do status', () => {
+  expect('aberto'.toUpperCase()).toBe('Aberto')
+})

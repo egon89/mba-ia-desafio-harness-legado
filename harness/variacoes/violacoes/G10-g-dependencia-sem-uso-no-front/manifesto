@@ -1,0 +1,3 @@
+regra=G10
+cita=web/package.json is-odd
+dependencia=web is-odd 3.0.1

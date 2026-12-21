@@ -1,0 +1,3 @@
+import { volta } from './volta'
+
+export const ida = (n: number): number => (n > 0 ? volta(n - 1) : 0)
