@@ -1,0 +1,5 @@
+const host = '127.0.0.1'
+
+export function urlDoAnexo(id: number): string {
+  return `http://${host}:4000/api/attachments/${id}`
+}

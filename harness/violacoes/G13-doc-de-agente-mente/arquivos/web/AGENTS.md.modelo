@@ -1,0 +1,4 @@
+# AGENTS.md do front
+
+- Estado global em `web/src/store/` (Redux).
+- Antes de commitar, rode `npm run lint` nesta pasta.
