@@ -205,7 +205,7 @@ Cada kit planta violações uma de cada vez em arquivos novos, roda `npm run gat
 ```bash
 bash kit-gates/verificar.sh . "npm run gates"            # kit do enunciado, G1 a G10
 bash harness/verificar.sh . "npm run gates"              # exemplos das regras próprias G11 a G13
-bash harness/variacoes/verificar.sh . "npm run gates"    # 99 variações nossas de G1 a G13 (2 a 3 min)
+bash harness/variacoes/verificar.sh . "npm run gates"    # 99 variações nossas de G1 a G13 (≈4 a 5 min)
 bash harness/verificar.sh . "npm run gates" G12          # só uma regra
 ```
 
