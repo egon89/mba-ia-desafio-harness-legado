@@ -345,7 +345,7 @@ com `manifesto` e arquivos `.modelo`), cada uma com um nome de arquivo novo dent
 existem. `harness/variacoes/verificar.sh` é um link para `kit-gates/verificar.sh`. Com `git status` limpo:
 
 ```bash
-bash harness/variacoes/verificar.sh . "npm run gates"       # todas (≈2 a 3 min)
+bash harness/variacoes/verificar.sh . "npm run gates"       # todas (≈4 a 5 min)
 bash harness/variacoes/verificar.sh . "npm run gates" G6    # só uma regra
 ```
 
