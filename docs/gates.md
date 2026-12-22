@@ -230,7 +230,7 @@ que contivesse "port" contava, e `maxReportRows = 5000` ou `tempoPorTicket = 200
 **Exemplos de violação:** `harness/violacoes/G11-a-url-fixa-na-api/`, `G11-b-pasta-tmp-no-worker/`,
 `G11-c-api-fixa-no-front/`.
 
-### G12: `new PrismaClient` só em `api/src/repositories/prisma.ts`
+### G12: `PrismaClient` como valor só em `api/src/repositories/prisma.ts`
 
 **Motivação.** O worker de triagem criava um segundo `PrismaClient` (`api/src/jobs/triage-worker.ts`),
 com a própria leitura de `DATABASE_URL`, fora da camada de repositórios: dois pools de conexão, duas

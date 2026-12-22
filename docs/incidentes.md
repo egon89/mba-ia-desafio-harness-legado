@@ -66,7 +66,8 @@ harness que impede cada um de se repetir. Regra da casa: erro de agente sem muda
 - **Mudança no harness:** `scripts/gates/varredor.mjs` confere o template inteiro, com cada `${...}`
   trocado por um marcador (`http://SUB:4000`). O exemplo versionado
   `harness/violacoes/G11-c-api-fixa-no-front/` usa essa forma (commit `2ccc01f`).
-- **Commit:** `781c26f`.
+- **Commit:** `781c26f`. O erro foi pego antes do primeiro commit do varredor, então esse commit mostra o
+  gate já nascendo com a correção (template conferido inteiro), não um diff de antes e depois.
 
 ## 4. Corrida de portas entre duas cópias
 

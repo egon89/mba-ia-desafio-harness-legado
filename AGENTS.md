@@ -9,8 +9,7 @@ Balcão: central de chamados. `api/` (Express + Prisma + Postgres) e o worker de
   que lê o ambiente), `domain/` (erros de negócio em `domain/errors.ts`), `http/` (rotas como
   fábricas que recebem serviços; `http/errors.ts` traduz erro de domínio em HTTP), `services/`,
   `repositories/` (o único `PrismaClient` em `repositories/prisma.ts`), `integrations/`, `jobs/`.
-- `web/src/`: `main.tsx`, `config/` (único que lê `import.meta.env`), `domain/` (tipos do front),
-  `api/`, `pages/`, `components/`, `utils/`.
+- `web/src/`: `main.tsx`, `config/` (só ele lê o ambiente), `domain/`, `api/`, `pages/`, `components/`, `utils/`.
 - Testes unitários ao lado do código, `api/src/**/*.test.ts`, sem banco nem servidor (rota: req/res
   falsos, como em `api/src/http/errors.test.ts`): `cd api && npm test`.
 
@@ -20,15 +19,15 @@ Balcão: central de chamados. `api/` (Express + Prisma + Postgres) e o worker de
   worker e front; roda de novo sem derrubar. Imprime URLs (a porta muda por cópia: use a impressa),
   banco, pasta de anexos e logs (`.run/logs/`).
 - `npm run status` mostra de novo; `npm run down` derruba só esta cópia; `npm run down -- --clean`
-  apaga também o banco e `.run/`. `api/.env` e `web/.env.local` são gerados: não edite. Nunca mate
-  processo por porta (pode ser de outra cópia).
+  apaga também o banco e `.run/`. `api/.env` e `web/.env.local` são gerados pelo `up` (que só preserva
+  `AI_MODE`/`OPENAI_API_KEY`). Nunca mate processo por porta (pode ser de outra cópia).
 - Caixa-preta (a API e o worker no ar): `cd blackbox && npm ci && API_URL=<URL da API> npm test`,
   trocando `<URL da API>` pela linha `API` do `npm run status` (ex.: `http://localhost:4000`). 51/51.
 
 ## Gates (rode antes de dizer que terminou)
 
-- `npm run gates`: G1 a G13 sem parar na primeira falha; uma linha `G<n> <arquivo>` por violação no
-  fim, saída ≠ 0 se houver alguma. Só algumas: `npm run gates -- --only G1,G2`.
+- `npm run gates`: G1 a G13 sem parar na primeira falha; no fim, uma linha `G<n> <arquivo>` por violação
+  e saída ≠ 0. Só algumas: `npm run gates -- --only G1,G2`.
 - O hook `.githooks/pre-commit` (ativado pelo `up`) roda todos e bloqueia o commit. Nunca
   `--no-verify`. Ele exige no commit tudo o que os gates leem (`api/`, `web/`, configs, este arquivo).
 - Mexeu em `eslint.config.mjs`, `.dependency-cruiser.cjs`, `knip.json` ou `scripts/gates/`? Com o
@@ -52,7 +51,8 @@ Balcão: central de chamados. `api/` (Express + Prisma + Postgres) e o worker de
 - Dependência: instale só via `npm run up` (`npm ci`). Tirar/pôr pacote: `npm uninstall x` ou `npm install x`
   na pasta, depois `node scripts/lockfile.mjs preservar api` (ou `web`); o hook recusa lock reescrito.
 - Não mude o que a API HTTP já tem (rotas, corpos, status, erros; rota nova pode), as contas da seed
-  (`README.md`), a IA fake por padrão, nem `api/src/{main.ts,config,domain,http,services,repositories,integrations}`.
+  (`README.md`) nem a IA fake por padrão. Não renomeie nem mova `api/src/jobs/triage-worker.ts`,
+  `web/src/main.tsx`, `api/src/{main.ts,config,domain,http,services,repositories,integrations}`.
 
 ## Onde está o detalhe
 

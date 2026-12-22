@@ -57,7 +57,7 @@ fake por padrão (classifica por palavras-chave, sem chave nenhuma); para usar a
 
 ### O que a subida informa
 
-Exemplo real (só o caminho da cópia foi encurtado para `/home/voce/balcao`):
+Exemplo real (só o caminho da cópia foi trocado por `/home/voce/balcao`; o id e o banco vêm do caminho real):
 
 ```
 → conferindo Node e Docker
@@ -186,8 +186,9 @@ configuração e as **limitações conhecidas** estão em [`docs/gates.md`](docs
 próprio hook, e bloqueia o commit se algum falhar. Fica ativo depois do `npm run up` (que grava
 `core.hooksPath`), sem passo extra. Ele também recusa o commit quando:
 
-- algum arquivo que os gates leem (`api/`, `web/`, configurações dos gates, `AGENTS.md`/`CLAUDE.md`)
-  está modificado e fora do commit, porque os gates leem a árvore de trabalho;
+- algum arquivo que os gates leem (`api/`, `web/`, configurações dos gates, `scripts/gates*`,
+  `package.json`/`package-lock.json` da raiz, `AGENTS.md`/`CLAUDE.md`, `.githooks/`) está modificado ou novo e
+  fora do commit, porque os gates leem a árvore de trabalho;
 - há arquivo ignorado pelo Git em `harness/`, `api/src/` ou `web/src/`;
 - um `package-lock.json` do commit tem metadado reescrito pelo npm em pacote que não mudou de versão
   (para mudar dependência: `npm uninstall x` ou `npm install x` na pasta e depois
