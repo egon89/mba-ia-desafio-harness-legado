@@ -11,7 +11,8 @@ Balcão: central de chamados. `api/` (Express + Prisma + Postgres) e o worker de
   `repositories/` (o único `PrismaClient` em `repositories/prisma.ts`), `integrations/`, `jobs/`.
 - `web/src/`: `main.tsx`, `config/` (único que lê `import.meta.env`), `domain/` (tipos do front),
   `api/`, `pages/`, `components/`, `utils/`.
-- Testes unitários ao lado do código, `api/src/**/*.test.ts`, sem banco: `cd api && npm test`.
+- Testes unitários ao lado do código, `api/src/**/*.test.ts`, sem banco nem servidor (rota: req/res
+  falsos, como em `api/src/http/errors.test.ts`): `cd api && npm test`.
 
 ## Subir, ver e derrubar (cada clone ou worktree é uma cópia isolada)
 
@@ -44,15 +45,14 @@ Balcão: central de chamados. `api/` (Express + Prisma + Postgres) e o worker de
   `api/src/services/` não importa `express`, `multer` nem `api/src/http/`, nem só tipo (G6);
   `process.env` só em `api/src/config/` e `import.meta.env` só em `web/src/config/` (G5); `openai`
   só em `api/src/integrations/` (G7); `web/` não importa nada de `api/`, nem tipo (G8).
-- Tipos e lint limpos (G1, G2); testes passando, sem `.only`/`.skip` (G3); sem ciclo (G9); sem
-  arquivo, export ou dependência sem uso (G10).
+- Tipos e lint limpos (G1, G2); testes passam, sem `.only`/`.skip` (G3); sem ciclo (G9); nada sem uso (G10).
 - Endereço fixo (`localhost`, porta, pasta temporária) só em `api/src/config/` e `web/src/config/`
   (G11); `PrismaClient` como valor só em `api/src/repositories/prisma.ts` (G12); doc de agente só
   cita caminho e comando que existem e este arquivo tem até 60 linhas (G13).
 - Dependência: instale só via `npm run up` (`npm ci`). Tirar/pôr pacote: `npm uninstall x` ou `npm install x`
   na pasta, depois `node scripts/lockfile.mjs preservar api` (ou `web`); o hook recusa lock reescrito.
-- Não mude a API HTTP (rotas, corpos, status, erros), as contas da seed (ver `README.md`), a IA fake
-  por padrão, nem as pastas fixas `api/src/{main.ts,config,domain,http,services,repositories,integrations}`.
+- Não mude o que a API HTTP já tem (rotas, corpos, status, erros; rota nova pode), as contas da seed
+  (`README.md`), a IA fake por padrão, nem `api/src/{main.ts,config,domain,http,services,repositories,integrations}`.
 
 ## Onde está o detalhe
 
