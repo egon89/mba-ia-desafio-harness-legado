@@ -51,6 +51,27 @@ resultado é outro. Aconteceu com um `dist` sem âncora no `.gitignore`, que esc
 (`/api/dist/`, `/web/dist/`). Para ver a regra que ignora um arquivo: `git check-ignore -v <arquivo>`;
 corrija o `.gitignore` e adicione o arquivo, ou apague-o se for sobra.
 
+**Lockfile sem metadado reescrito.** O npm desta máquina (11.x) recalcula metadados de pacotes que
+ninguém tocou a cada `npm install`/`npm uninstall`: tirar o `lodash` da API virou um diff de 51 linhas
+no `api/package-lock.json` (`"peer": true` em dezenas de pacotes), tirar o `axios` do front, 337
+(incidentes 7 e 9 de `docs/incidentes.md`). O hook roda `node scripts/lockfile.mjs conferir` e recusa
+o commit se algum `package-lock.json` modificado no índice muda uma entrada de `packages` que está na
+**mesma versão** (mesmo `version`, `resolved` e `integrity`) no `HEAD`. Entrada nova, removida ou que
+mudou de versão e a entrada da raiz (`""`) passam. Para mudar uma dependência:
+
+```bash
+cd api && npm uninstall lodash        # ou npm install <pacote>@<versão> (npm i -D para dev)
+cd .. && node scripts/lockfile.mjs preservar api   # devolve ao conteúdo do HEAD as entradas não tocadas
+git diff --stat -- api                # só o package.json e as entradas do pacote
+(cd api && npm ci)                    # o lock continua instalável
+```
+
+Provado num clone descartável: o `preservar` depois do `npm uninstall lodash` deixou o lock idêntico
+ao do commit `8682967` (8 linhas removidas, contra 51 do npm), o mesmo com o `axios` (`f2acbf4`, 332
+linhas só de remoção, contra 337) e, ao adicionar um pacote, 25 linhas novas contra 68; `npm ci`
+passou nos três. Sem falso positivo no histórico: os commits que mexeram em lock (`8682967`,
+`f2acbf4`; `f2ff4ef` criou o lock da raiz) passam no `conferir`.
+
 ## Regras e ferramentas
 
 | Regra | O que barra | Ferramenta (configuração) | Como a linha `G<n> <arquivo>` é gerada |

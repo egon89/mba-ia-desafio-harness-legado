@@ -1,8 +1,7 @@
 # AGENTS.md (provisório)
 
 Balcão: central de chamados. `api/` (Express + Prisma + Postgres) com o worker de triagem
-(`api/src/jobs/triage-worker.ts`), `web/` (React + Vite), `blackbox/` (suíte caixa-preta da API).
-Responda em português. Arquivo em reconstrução junto com o harness; o que está aqui foi conferido.
+(`api/src/jobs/triage-worker.ts`), `web/` (React + Vite), `blackbox/` (caixa-preta). Responda em português.
 
 ## Estrutura real
 
@@ -20,7 +19,8 @@ Responda em português. Arquivo em reconstrução junto com o harness; o que est
   imprime as URLs, o banco, a pasta de anexos e os logs (`.run/logs/`). Use a URL impressa.
 - `npm run status` mostra isso de novo; `npm run down` derruba só esta cópia
   (`npm run down -- --clean` apaga também o banco e `.run/`).
-- Nunca `npm install` (reescreve o `package-lock.json`). `api/.env` e `web/.env.local` são gerados.
+- Instale só com `npm run up` (`npm ci`). Mudar dependência: `npm uninstall x` na pasta e depois
+  `node scripts/lockfile.mjs preservar api` (ou `web`); o hook recusa lock com metadado reescrito.
 
 ## Gates (rode antes de dizer que terminou)
 

@@ -9,7 +9,8 @@
 # Os gates leem a árvore de trabalho; por isso o hook recusa o commit se houver mudança fora do
 # commit (não adicionada ou arquivo novo não adicionado) em algo que os gates leem: api/, web/,
 # configurações e código dos gates, package.json/lock da raiz, AGENTS.md/CLAUDE.md, .githooks/.
-# Também recusa se houver arquivo IGNORADO pelo Git em harness/, api/src/ ou web/src/ (ficaria só no disco).
+# Também recusa se houver arquivo IGNORADO pelo Git em harness/, api/src/ ou web/src/ (ficaria só no disco)
+# e se um package-lock.json do commit reescrever metadado de pacote que não mudou de versão.
 
 REGRAS="G1,G2,G3,G4,G5,G6,G7,G8,G9,G10,G11,G12,G13"
 
@@ -68,7 +69,15 @@ if [ -n "$ignorados" ]; then
 Ajuste o .gitignore (ancore o padrão) e adicione-os, ou apague-os se forem sobra, e commite de novo."
 fi
 
-# 4. Todos os gates, sem parar na primeira falha.
+# 4. package-lock.json do commit sem metadado reescrito em pacote não tocado (incidentes 7 e 9):
+#    o npm 11 marca `"peer": true` etc. em dezenas de pacotes a cada install/uninstall. Entrada na
+#    mesma versão do HEAD tem de ficar idêntica; `node scripts/lockfile.mjs preservar <pasta>` corrige.
+if ! node "$raiz/scripts/lockfile.mjs" conferir; then
+  falhar "Um package-lock.json do commit reescreve metadados de pacotes que não mudaram de versão.
+Rode o comando sugerido acima, confira com git diff e npm ci, e commite de novo."
+fi
+
+# 5. Todos os gates, sem parar na primeira falha.
 echo "pre-commit: rodando os gates $REGRAS (tipo G1 e lint G2 incluídos) em $raiz"
 if ! node "$raiz/scripts/gates.mjs" --only "$REGRAS"; then
   falhar "Algum gate falhou (veja a lista G<n> <arquivo> acima; tipo = G1, lint = G2)."
