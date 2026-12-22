@@ -1,5 +1,8 @@
 # Gates do Balcão
 
+Visão geral para pessoas (tabela das regras, kits, exemplos das regras próprias): `README.md`, seção
+"Gates". Aqui fica o detalhe: formas reconhecidas, armadilhas de configuração e limitações conhecidas.
+
 `npm run gates` (`scripts/gates.mjs`) roda todas as verificações abaixo em paralelo, **nunca para na
 primeira falha**, mostra o detalhe de cada ferramenta (arquivo, linha, motivo) e termina com a lista
 final, uma violação por linha:
@@ -50,6 +53,27 @@ resultado é outro. Aconteceu com um `dist` sem âncora no `.gitignore`, que esc
 97/99 no clone). Por isso o `.gitignore` só ignora as saídas de build reais, ancoradas
 (`/api/dist/`, `/web/dist/`). Para ver a regra que ignora um arquivo: `git check-ignore -v <arquivo>`;
 corrija o `.gitignore` e adicione o arquivo, ou apague-o se for sobra.
+
+**Lockfile sem metadado reescrito.** O npm desta máquina (11.x) recalcula metadados de pacotes que
+ninguém tocou a cada `npm install`/`npm uninstall`: tirar o `lodash` da API virou um diff de 51 linhas
+no `api/package-lock.json` (`"peer": true` em dezenas de pacotes), tirar o `axios` do front, 337
+(incidente 1 de `docs/incidentes.md`). O hook roda `node scripts/lockfile.mjs conferir` e recusa
+o commit se algum `package-lock.json` modificado no índice muda uma entrada de `packages` que está na
+**mesma versão** (mesmo `version`, `resolved` e `integrity`) no `HEAD`. Entrada nova, removida ou que
+mudou de versão e a entrada da raiz (`""`) passam. Para mudar uma dependência:
+
+```bash
+cd api && npm uninstall lodash        # ou npm install <pacote>@<versão> (npm i -D para dev)
+cd .. && node scripts/lockfile.mjs preservar api   # devolve ao conteúdo do HEAD as entradas não tocadas
+git diff --stat -- api                # só o package.json e as entradas do pacote
+(cd api && npm ci)                    # o lock continua instalável
+```
+
+Provado num clone descartável: o `preservar` depois do `npm uninstall lodash` deixou o lock idêntico
+ao do commit `8682967` (8 linhas removidas, contra 51 do npm), o mesmo com o `axios` (`f2acbf4`, 332
+linhas só de remoção, contra 337) e, ao adicionar um pacote, 25 linhas novas contra 68; `npm ci`
+passou nos três. Sem falso positivo no histórico: os commits que mexeram em lock (`8682967`,
+`f2acbf4`; `f2ff4ef` criou o lock da raiz) passam no `conferir`.
 
 ## Regras e ferramentas
 
@@ -206,7 +230,7 @@ que contivesse "port" contava, e `maxReportRows = 5000` ou `tempoPorTicket = 200
 **Exemplos de violação:** `harness/violacoes/G11-a-url-fixa-na-api/`, `G11-b-pasta-tmp-no-worker/`,
 `G11-c-api-fixa-no-front/`.
 
-### G12: `new PrismaClient` só em `api/src/repositories/prisma.ts`
+### G12: `PrismaClient` como valor só em `api/src/repositories/prisma.ts`
 
 **Motivação.** O worker de triagem criava um segundo `PrismaClient` (`api/src/jobs/triage-worker.ts`),
 com a própria leitura de `DATABASE_URL`, fora da camada de repositórios: dois pools de conexão, duas
@@ -267,9 +291,9 @@ entre crases, cada link e cada `@arquivo` do `AGENTS.md`/`CLAUDE.md` da raiz e d
 **Por que o contexto.** A versão anterior aceitava o caminho se existisse a partir da pasta do doc, da
 raiz, de `api/src/` **ou** de `web/src/`. Depois de `api/src/utils/` ser apagado, o `AGENTS.md`
 continuou listando `utils/` no item de `api/src/` e o G13 passou, porque achou `web/src/utils/`
-(incidente 11). Agora cada caminho tem uma base só. Pela mesma regra, o item de camadas do `AGENTS.md`
+(incidente 5 de `docs/incidentes.md`). Agora cada caminho tem uma base só. Pela mesma regra, o item de camadas do `AGENTS.md`
 passou a escrever `api/src/http/`, `api/src/services/` e `api/src/repositories/` por inteiro (antes,
-`http/` solto só passava por causa das bases alternativas). O limite de 60 linhas veio do incidente 12:
+`http/` solto só passava por causa das bases alternativas). O limite de 60 linhas veio do incidente 6:
 um agente deixou o arquivo com 61 linhas e nenhum gate acusou.
 
 **Exemplos de violação:**
