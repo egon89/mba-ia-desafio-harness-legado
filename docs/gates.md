@@ -1,5 +1,8 @@
 # Gates do Balcão
 
+Visão geral para pessoas (tabela das regras, kits, exemplos das regras próprias): `README.md`, seção
+"Gates". Aqui fica o detalhe: formas reconhecidas, armadilhas de configuração e limitações conhecidas.
+
 `npm run gates` (`scripts/gates.mjs`) roda todas as verificações abaixo em paralelo, **nunca para na
 primeira falha**, mostra o detalhe de cada ferramenta (arquivo, linha, motivo) e termina com a lista
 final, uma violação por linha:
@@ -54,7 +57,7 @@ corrija o `.gitignore` e adicione o arquivo, ou apague-o se for sobra.
 **Lockfile sem metadado reescrito.** O npm desta máquina (11.x) recalcula metadados de pacotes que
 ninguém tocou a cada `npm install`/`npm uninstall`: tirar o `lodash` da API virou um diff de 51 linhas
 no `api/package-lock.json` (`"peer": true` em dezenas de pacotes), tirar o `axios` do front, 337
-(incidentes 7 e 9 de `docs/incidentes.md`). O hook roda `node scripts/lockfile.mjs conferir` e recusa
+(incidente 1 de `docs/incidentes.md`). O hook roda `node scripts/lockfile.mjs conferir` e recusa
 o commit se algum `package-lock.json` modificado no índice muda uma entrada de `packages` que está na
 **mesma versão** (mesmo `version`, `resolved` e `integrity`) no `HEAD`. Entrada nova, removida ou que
 mudou de versão e a entrada da raiz (`""`) passam. Para mudar uma dependência:
@@ -288,9 +291,9 @@ entre crases, cada link e cada `@arquivo` do `AGENTS.md`/`CLAUDE.md` da raiz e d
 **Por que o contexto.** A versão anterior aceitava o caminho se existisse a partir da pasta do doc, da
 raiz, de `api/src/` **ou** de `web/src/`. Depois de `api/src/utils/` ser apagado, o `AGENTS.md`
 continuou listando `utils/` no item de `api/src/` e o G13 passou, porque achou `web/src/utils/`
-(incidente 11). Agora cada caminho tem uma base só. Pela mesma regra, o item de camadas do `AGENTS.md`
+(incidente 5 de `docs/incidentes.md`). Agora cada caminho tem uma base só. Pela mesma regra, o item de camadas do `AGENTS.md`
 passou a escrever `api/src/http/`, `api/src/services/` e `api/src/repositories/` por inteiro (antes,
-`http/` solto só passava por causa das bases alternativas). O limite de 60 linhas veio do incidente 12:
+`http/` solto só passava por causa das bases alternativas). O limite de 60 linhas veio do incidente 6:
 um agente deixou o arquivo com 61 linhas e nenhum gate acusou.
 
 **Exemplos de violação:**

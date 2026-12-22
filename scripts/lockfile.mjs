@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Mudança de dependência sem reescrever o package-lock.json (incidentes 7 e 9 de docs/incidentes.md).
+// Mudança de dependência sem reescrever o package-lock.json (incidente 1 de docs/incidentes.md).
 // O npm desta máquina (11.x) recalcula metadados (`"peer": true`, `license`...) de pacotes que ninguém
 // tocou em qualquer `npm install`/`npm uninstall`: tirar o lodash virou um diff de 51 linhas no lock.
 //
